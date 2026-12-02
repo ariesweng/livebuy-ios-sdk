@@ -5,6 +5,27 @@ All notable changes to the Livebuy iOS SDK will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.35.0] - 2026-12-02
+
+> **Minor（iOS＋Android 同發）。** 新增通行證模式，只動 `LivebuySDK`（core）；**無 BREAKING**，`LivebuyUI`／`LivebuyReferenceUI` 零變更。
+> 通行證模式需後端 `sdk-short-lived-token` 在正式機上線才可用；HMAC 模式不受影響。完整敘述見 [`docs/release-notes/v4.35.0.md`](../docs/release-notes/v4.35.0.md)。
+
+### Added
+
+- **通行證模式**：`Livebuy.configure(accessTokenProvider:shopId:memberId:memberName:lang:…)`，App 內不放 secret，請求改送
+  `Authorization: Bearer <token>`；新公開型別 `LBAccessTokenRequest`、`LBAccessToken`（含 `init(token:expiresAtUnixSeconds:)`）、`LBAccessTokenProvider`。
+  SDK 快取通行證、到期前 60 秒換新、併發只換發一次；`auth_token_expired`／`auth_token_invalid` 換發並重送一次；`token_shop_mismatch` 不重試。
+  `login(memberId:)`／`bindSession` 先換綁會員通行證，`clearUser()` 改用訪客通行證；`memberId` 讓開 App 已登入時第一張就綁會員。
+- `BackendErrorCode` 目錄新增 `auth_token_invalid`、`auth_token_expired`、`token_shop_mismatch`（不新增公開 error kind）。
+
+### Changed
+
+- （無；既有 `apiKey + secret` 的 `configure` 行為與請求內容不變）
+
+### Fixed
+
+- （無）
+
 ## [4.34.0] - 2026-11-27
 
 > **Minor（iOS＋Android 同發）。** 資安稽核 run-1 修正，動 `LivebuySDK`（core）、`LivebuyUI`（view-model）、`LivebuyReferenceUI`；
