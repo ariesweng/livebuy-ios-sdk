@@ -63,7 +63,8 @@ public struct MinimalDesign: ReferenceUIDesign {
                 onRetry: context.onRetry,
                 onDismiss: context.onDismiss,
                 onResolveProduct: context.onResolveProduct,
-                onSwitchVideo: context.onSwitchVideo))
+                onSwitchVideo: context.onSwitchVideo,
+                moderationModel: context.moderationModel))
     }
 
     /// The horizontally-scrolling widget carousel — the existing `ScrollableCarouselView`.
@@ -229,6 +230,10 @@ struct PlayerOverlayRootView: View {
     let onResolveProduct: ((String) -> LBProduct?)?
     /// 「更多商品」推薦卡播放圖示 → 換片（design.md D3）。
     let onSwitchVideo: ((String) -> Void)?
+    /// 留言檢舉與封鎖（rb-ios-comment-moderation）。`@ObservedObject` 讓 view-model 狀態 / 設定變化
+    /// 重新渲染：底部列「⋯」、更多選單「封鎖名單」格、聊天長按、四個畫面全部由它驅動。預設無 view-model
+    /// 的實例 → `isEnabled == false` → 全部維持改動前行為。
+    @ObservedObject var moderationModel: ModerationModel = ModerationModel()
 
     /// Mirrors `PlayerShellView`'s info-panel (VideoInfoPanel bottom sheet) open state, so the
     /// chat feed (a HIGHER overlay layer that would otherwise occlude the sheet / swallow its
@@ -374,7 +379,11 @@ struct PlayerOverlayRootView: View {
                 onMoreSheetPresentedChange: { moreSheetOpen = $0 },
                 // Mirror「回放啟用字幕→隱藏聊天室」旗標，讓聊天 feed 讓出畫面給接管的字幕疊層
                 // (rb-ios-caption-overlay-align-hide-chat)。
-                onReplayCaptionHidesChatChange: { replayCaptionHidesChat = $0 })
+                onReplayCaptionHidesChatChange: { replayCaptionHidesChat = $0 },
+                // 留言檢舉與封鎖啟用 → 直播底部列「⋯」取代分享鈕、更多選單第 3 格「封鎖名單」
+                // （rb-ios-comment-moderation；未啟用 → false / nil，與改動前相同）。
+                showsModerationEntry: moderationModel.showsMoreButton,
+                onOpenBlockList: { moderationModel.openBlockList() })
 
             // Keep the merged chat feed above the LIVE bottom bar (they share this ZStack /
             // safe-area space). Clearance = LiveBottomBarView height (8+36+8 ≈ 52) + its own
@@ -424,7 +433,11 @@ struct PlayerOverlayRootView: View {
                                // up so it doesn't occlude the menu / swallow its taps (the menu's
                                // own scrim then cleanly covers the background) — rb-ios-live-
                                // more-sheet-above-chat.
-                               moreSheetOpen: moreSheetOpen)
+                               moreSheetOpen: moreSheetOpen,
+                               // 留言長按（只有 moderation 啟用且為一般觀眾留言的氣泡可長按；
+                               // 未啟用時 `canOpenActions` 恆 false → 不掛手勢，rb-ios-comment-moderation）。
+                               chatCanLongPress: { moderationModel.canOpenActions(for: $0) },
+                               chatLongPress: { moderationModel.openActions(for: $0) })
             ProductSheetsOverlayView(
                 model: productModel,
                 theme: theme,
@@ -445,6 +458,10 @@ struct PlayerOverlayRootView: View {
                 // Mirror the aggregate sheet-presented signal into `PlayerShellView.sheetsPresented`
                 // above (rb-ios-block-swipe-nav-when-sheet-open).
                 onPresentationChange: { productSheetsPresented = $0 })
+
+            // 留言檢舉與封鎖四個畫面（長按選單 / 檢舉理由 / 條款同意 / 封鎖名單）＋ outcome toast。
+            // 未啟用 / 無狀態 → 什麼都不畫、不攔截 hit（rb-ios-comment-moderation）。
+            ModerationOverlayView(model: moderationModel, theme: theme)
 
             ChatComposerBar(
                 controller: composerController,

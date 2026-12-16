@@ -191,6 +191,12 @@ public struct FeedWinOverlayView: View {
     /// above.
     public let moreSheetOpen: Bool
 
+    /// 留言長按（rb-ios-comment-moderation，design D12 `LBLiveChatOverlay.onLineLongPress`）：哪些列可長按
+    /// （啟用 **且** 為一般觀眾留言）與長按後的動作。兩者皆預設 `nil` → 不掛任何手勢、聊天 feed 與改動前
+    /// 完全相同。只有 `chatCanLongPress(item) == true` 的**氣泡本身**可長按，其餘疊層維持穿透。
+    public let chatCanLongPress: ((LBFeedItem) -> Bool)?
+    public let chatLongPress: ((LBFeedItem) -> Void)?
+
     /// Whether to render the merged chat-feed stream at all. It is a LIVE-only surface, and its
     /// full-bleed scrollable variant eats hit-testing; in VOD (`false`) it would occlude / swallow
     /// taps on the VOD side rail, so the container passes `false` to drop it entirely (the
@@ -249,7 +255,9 @@ public struct FeedWinOverlayView: View {
                 chatLeadingInset: CGFloat = 0,
                 showsChatFeed: Bool = true,
                 cleanMode: Bool = false,
-                moreSheetOpen: Bool = false) {
+                moreSheetOpen: Bool = false,
+                chatCanLongPress: ((LBFeedItem) -> Bool)? = nil,
+                chatLongPress: ((LBFeedItem) -> Void)? = nil) {
         self.model = model
         self.theme = theme
         self.chatBottomInset = chatBottomInset
@@ -260,6 +268,8 @@ public struct FeedWinOverlayView: View {
         self.showsChatFeed = showsChatFeed
         self.cleanMode = cleanMode
         self.moreSheetOpen = moreSheetOpen
+        self.chatCanLongPress = chatCanLongPress
+        self.chatLongPress = chatLongPress
     }
 
     public var body: some View {
@@ -285,7 +295,9 @@ public struct FeedWinOverlayView: View {
                     // The唯一 interactive row's「加入活動」intent → upstream exit
                     // (host wired) via the model's thin forwarder.
                     model.joinEvent(eid: eid, keyword: keyword)
-                })
+                },
+                canLongPress: chatCanLongPress,
+                onLongPress: chatLongPress)
                 // Keep the newest (bottom) rows ABOVE the LIVE bottom bar — applied
                 // ONLY to the chat feed (NOT the centered claim modal / win-entry).
                 .padding(.bottom, chatBottomInset)
@@ -564,7 +576,7 @@ public struct FeedWinOverlayView: View {
 // has no existing SwiftUI-native Safari wrapper to reuse, so this is a new (small, private)
 // one rather than a rebuild of an existing seam.
 
-private struct SafariView: UIViewControllerRepresentable {
+struct SafariView: UIViewControllerRepresentable {
     let url: URL
 
     func makeUIViewController(context: Context) -> SFSafariViewController {

@@ -113,6 +113,10 @@ public struct PlayerOverlayContext {
     /// 「更多商品」推薦卡播放圖示 → 換片 (design.md D3, mirrors `onPickHot`'s default action).
     /// nil → the play-icon switch is a no-op.
     public let onSwitchVideo: ((String) -> Void)?
+    /// 留言檢舉與封鎖（rb-ios-comment-moderation，design D12）的 observable bridge。預設
+    /// `ModerationModel()`（無 view-model → 入口全關、不畫任何 moderation 畫面）；drop-in 容器在綁定 template 後
+    /// 注入 live 實例。
+    public let moderationModel: ModerationModel
 
     public init(
         shellModel: PlayerShellModel,
@@ -153,7 +157,8 @@ public struct PlayerOverlayContext {
         onRetry: @escaping () -> Void,
         onDismiss: @escaping () -> Void,
         onResolveProduct: ((String) -> LBProduct?)? = nil,
-        onSwitchVideo: ((String) -> Void)? = nil
+        onSwitchVideo: ((String) -> Void)? = nil,
+        moderationModel: ModerationModel = ModerationModel()
     ) {
         self.shellModel = shellModel
         self.productModel = productModel
@@ -194,6 +199,7 @@ public struct PlayerOverlayContext {
         self.onDismiss = onDismiss
         self.onResolveProduct = onResolveProduct
         self.onSwitchVideo = onSwitchVideo
+        self.moderationModel = moderationModel
     }
 }
 

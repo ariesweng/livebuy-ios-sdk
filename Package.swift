@@ -37,8 +37,8 @@ let package = Package(
         .binaryTarget(
             name: "LivebuySDK",
             // Updated automatically by CI on each release.
-            url: "https://github.com/ariesweng/livebuy-ios-sdk/releases/download/v4.35.0/LivebuySDK.xcframework.zip",
-            checksum: "ed63b7f37549ddf0ed87220d31336b273e9595ba937c89b13600705cff1d58bb"
+            url: "https://github.com/ariesweng/livebuy-ios-sdk/releases/download/v4.36.0/LivebuySDK.xcframework.zip",
+            checksum: "4f280f083498a5da4abd1a78bc81b1c5a84966fdaf09b74bde592d0e9cbc58b0"
         ),
         // AWS IVS Player live engine (D2 option A — declared here pointing at AWS,
         // checksum-pinned at v1.52.0). The binary core links it; see the IVS link

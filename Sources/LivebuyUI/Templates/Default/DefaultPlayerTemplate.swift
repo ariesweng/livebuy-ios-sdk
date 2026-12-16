@@ -311,6 +311,10 @@ public final class DefaultPlayerTemplate {
     /// 「恭喜搶購成功」視窗狀態（live-bid-ios-template），由 core `BID_WON` 餵入。
     public let bidWon: DefaultBidWon
 
+    /// 留言檢舉 / 封鎖（sdk-comment-moderation-ios-template）：長按選單 / 檢舉理由 / 條款同意 / 封鎖名單狀態機。
+    /// 入口只在 `moderation.isModerationEnabled`（`sdkConfig.moderation?.enabled == true`）時存在。
+    public let moderation: DefaultModeration
+
     /// 置頂留言（chat-message-kind ⑤，messages `data.top`）。由 `handlePollReceived` 從
     /// `poll.top` 設定，供 reference-ui 渲染。冪等：每輪以當前釘選狀態覆蓋，取消釘選 → nil。
     /// 預設 nil（無置頂）。
@@ -453,7 +457,8 @@ public final class DefaultPlayerTemplate {
         bidRequester: ((LBBidRequest) async throws -> Void)? = nil,
         bidConfirmRequester: ((String, [String]) -> Void)? = nil,
         registerPendingRetryProvider: ((@escaping () -> Void) -> String)? = nil,
-        feedSnapshotCache: VideoFeedSnapshotCache = .shared
+        feedSnapshotCache: VideoFeedSnapshotCache = .shared,
+        moderation: DefaultModeration? = nil
     ) {
         self.player = player
         self.feedSnapshotCache = feedSnapshotCache
@@ -469,6 +474,7 @@ public final class DefaultPlayerTemplate {
         self.bidRequester = bidRequester ?? { _ in throw LBProductSheetError.noRequester }
         self.registerPendingRetryProvider = registerPendingRetryProvider ?? { Livebuy.registerPendingRetry($0) }
         self.bidWon = DefaultBidWon()
+        self.moderation = moderation ?? DefaultModeration()
         self.activityFeed = DefaultActivityFeed()
         self.winClaim = DefaultWinClaim(requester: player)
         self.activeEvent = DefaultActiveEvent(provider: player)
@@ -534,12 +540,25 @@ public final class DefaultPlayerTemplate {
             guard let self = self else { return }
             self.viewCartRequester?(self.productSheet.detail?.productId)
         }
+        wireModeration()
         // #3 — surface backend layout keys this template version doesn't recognise.
         DefaultLayoutKeys.logUnknown(scope: "player", incoming: sdkConfig.layout?.player)
         // Coalesce every feed / win-claim mutation into ONE host-facing onChange
         // (main thread). Each model fires onMutation exactly once per state
         // change, so onChange fires exactly once per change (no redraw storm).
         wireChangeNotification()
+    }
+
+    /// 把 moderation 的 videoId / shopId / 清畫面接到本 template（`self` 已完整初始化後呼叫）。
+    private func wireModeration() {
+        moderation.videoIdProvider = { [weak self] in
+            self?.currentVideoId ?? self?.player?.channel?.id ?? ""
+        }
+        moderation.shopIdProvider = { [weak self] in self?.player?.channel?.shop.id ?? "" }
+        moderation.removeFromFeed = { [weak self] authors, commentIds in
+            self?.activityFeed.removeChat(commentIds: commentIds, authors: authors)
+        }
+        moderation.onMutation = { [weak self] in self?.notifyChange() }
     }
 
     /// Save THIS instance's current video's chat/activity feed into `feedSnapshotCache` before
@@ -1584,6 +1603,8 @@ public final class DefaultPlayerTemplate {
             pinnedMessage = poll.top
             notifyChange()
         }
+        // sdk-comment-moderation-ios-template：`removed` 撤回清單（冪等，重複 / 已不在畫面的 id 不動）。
+        activityFeed.removeChat(commentIds: Set(poll.removedIds), authors: [])
     }
 
     /// Activity notification (Task 3.4) — headless; host provides notification UI.
@@ -1658,32 +1679,54 @@ public final class DefaultPlayerTemplate {
             : .rebuild(to: incomingCount)
     }
 
+    /// 主播類聊天列的角色 metadata（直播 `handlePush` 與回放 `replayChatRow` 共用的**唯一**判定點）。
+    /// chat-greeting-ai-reply-ios-template：歡迎訊息（`.greeting`）與主播回覆同版型（主播標＋引用列、
+    /// 無 AI 標）；AI 回覆（`.aiReply`）＝主播版型＋引用列＋AI 標。`composedReply` 為 core 組好的引用句
+    /// （`{live_master}` 已替換），空字串 → 不帶引用框。
+    /// - `.host` → 主播、無引用、非 AI
+    /// - `.hostReply` / `.greeting` → 主播、引用（非空時）、非 AI
+    /// - `.aiReply` → 主播、引用（非空時）、AI
+    /// - 其餘（含 `.comment` / `.unknown`）→ 非主播、無引用、非 AI
+    /// Pure / testable。
+    static func chatRole(kind: LBMessageKind,
+                         composedReply: String) -> (isHost: Bool, replyText: String?, isAI: Bool) {
+        let reply: String? = composedReply.isEmpty ? nil : composedReply
+        switch kind {
+        case .host:
+            return (isHost: true, replyText: nil, isAI: false)
+        case .hostReply, .greeting:
+            return (isHost: true, replyText: reply, isAI: false)
+        case .aiReply:
+            return (isHost: true, replyText: reply, isAI: true)
+        default:
+            return (isHost: false, replyText: nil, isAI: false)
+        }
+    }
+
     /// 把回放歷史 `LBComment` 映射成 chat feed row 的角色 metadata。歷史端（`/sdk/video/comments`）
-    /// 僅三型：`.comment`（觀眾留言）/ `.host`（主播留言）/ `.hostReply`（主播回覆，帶引用 `reply`）。
-    /// AI 回覆（`.aiReply`）為直播 push 限定、回放歷史不會出現 → `isAI` 一律 false。`color` /
-    /// `replyColor` 不入 feed 模型（reference-ui 以**版型**而非顏色區分主播 / 回覆），故只搬
-    /// `text` / `name` / `reply`（經 `isHost` / `replyText`）。Pure / testable。
-    /// chat-composed-text-ios-template：引用回覆改用 core 組好的 `composedReply(lang:)`（缺
+    /// 現在除 `.comment`（觀眾留言）/ `.host`（主播留言）/ `.hostReply`（主播回覆，帶引用）外，也會送
+    /// `.aiReply`（AI 回覆）與 `.greeting`（歡迎訊息）——chat-greeting-ai-reply-ios-template 起改走與直播
+    /// 相同的 `chatRole(kind:composedReply:)`（舊假設「AI 回覆只在直播 push、回放 `isAI` 一律 false」
+    /// 已不成立）。`color` / `replyColor` 不入 feed 模型（reference-ui 以**版型**而非顏色區分主播 /
+    /// 回覆）。Pure / testable。
+    /// chat-composed-text-ios-template：引用回覆用 core 組好的 `composedReply(lang:)`（缺
     /// `reply_template` 時等於後端 `reply`）。
     static func replayChatRow(for comment: LBComment,
-                              lang: String = Livebuy.currentLanguage) -> (isHost: Bool, replyText: String?) {
-        switch comment.kind {
-        case .hostReply:
-            let reply = comment.composedReply(lang: lang)
-            return (isHost: true, replyText: reply.isEmpty ? nil : reply)
-        case .host:
-            return (isHost: true, replyText: nil)
-        default:
-            return (isHost: false, replyText: nil)
-        }
+                              lang: String = Livebuy.currentLanguage)
+        -> (isHost: Bool, replyText: String?, isAI: Bool) {
+        chatRole(kind: comment.kind, composedReply: comment.composedReply(lang: lang))
     }
 
     private func appendReplayComment(_ comment: LBComment) {
         // chat-composed-text-ios-template：text / name / reply 一律用 core 組好的值（建立當下語言）。
         let lang = chatLanguageProvider()
         let row = Self.replayChatRow(for: comment, lang: lang)
+        // sdk-comment-moderation-ios-template：本 session 已封鎖的作者不再被回放重建帶回來。
+        guard !moderation.isAuthorBlocked(comment.author) else { return }
+        let ident = DefaultModeration.identity(kind: comment.kind, id: comment.id, author: comment.author)
         activityFeed.appendChat(text: comment.composedText(lang: lang), name: comment.composedName(lang: lang),
-                                isHost: row.isHost, replyText: row.replyText)
+                                isHost: row.isHost, replyText: row.replyText, isAI: row.isAI,
+                                commentId: ident.commentId, author: ident.author)
     }
 
     /// 回放聊天 bridge：訂閱 core 通知型 seam `onReplayChatRevealed`，把「回放當前已揭露前綴」
@@ -1760,25 +1803,29 @@ public final class DefaultPlayerTemplate {
             activityFeed.appendChat(text: text, name: name, isHost: true)
         case .comment:
             // 一般用戶 / 訪客留言 → chat row 帶暱稱（chat-nickname-display），isHost=false，不去重。
-            activityFeed.appendChat(text: text, name: name)
-        case .host, .hostReply, .aiReply:
+            // sdk-comment-moderation-ios-template：帶 commentId / author 供長按檢舉 / 封鎖；已封鎖作者直接略過。
+            guard !moderation.isAuthorBlocked(push.author) else { break }
+            let ident = DefaultModeration.identity(kind: .comment, id: push.id, author: push.author)
+            activityFeed.appendChat(text: text, name: name,
+                                    commentId: ident.commentId, author: ident.author)
+        case .host, .hostReply, .aiReply, .greeting:
             // 主播訊息：帶 promo metadata（`ct` / `p`，或 `eid>0` 的 promo-tied）→ DE-DUPED 系統通知；
             // 其餘主播留言 → chat row 帶暱稱 + 角色 metadata。維持既有去重語意。
             // （`.event` 已在最前面以 `kind == .event` 攔截為 event-join 活動公告，不再落此分支。）
+            // chat-greeting-ai-reply-ios-template：歡迎訊息（`.greeting`）同主播回覆，一併走此分支
+            // （含同一個 `isSystemNoticePush` 判定）。
             if Self.isSystemNoticePush(push) {
                 activityFeed.appendSystemNotice(text: text)
             } else {
                 // 群組① 真正的聊天（chat-message-taxonomy ⑤）：thread 角色 metadata 供
-                // reference-ui 依**版型**區分主播留言（主播標 + accent 氣泡）/ 主播回覆（引用框）/
+                // reference-ui 依**版型**區分主播留言（主播標 + accent 氣泡）/ 主播回覆・歡迎訊息（引用框）/
                 // AI 回覆（AI 標）。
-                let isAI = (push.kind == .aiReply)
-                let isReply = (push.kind == .hostReply || push.kind == .aiReply)
-                let reply = push.composedReply(lang: lang)
+                let role = Self.chatRole(kind: push.kind, composedReply: push.composedReply(lang: lang))
                 activityFeed.appendChat(
                     text: text, name: name,
-                    isHost: true,
-                    replyText: (isReply && !reply.isEmpty) ? reply : nil,
-                    isAI: isAI)
+                    isHost: role.isHost,
+                    replyText: role.replyText,
+                    isAI: role.isAI)
             }
         default:
             // .join / .purchase / .win 不會落 push 桶；.unknown → 保守當 chat。
@@ -1786,7 +1833,7 @@ public final class DefaultPlayerTemplate {
         }
     }
 
-    /// Whether a host / event `push[]` row (kind `.host` / `.hostReply` / `.aiReply` / `.event`)
+    /// Whether a host / event `push[]` row (kind `.host` / `.hostReply` / `.aiReply` / `.greeting` / `.event`)
     /// is a SYSTEM / 事件 / 促銷 notice rather than free主播 chat — used (within the `kind`-based
     /// `handlePush` routing) to send it through the DE-DUPED `appendSystemNotice` path. A notice is
     /// flagged by event metadata (`eid > 0`, e.g. event-end / event-tied) OR promo metadata (`ct` /
@@ -1938,6 +1985,8 @@ public final class DefaultPlayerTemplate {
             // 回放聊天游標同步歸 0（feed 即將 clear 或 restore，否則下一場前綴會誤判前進/倒退）—
             // replay-chat-feed-bridge-template。core 也會在 resetPerSessionState 送 `[]`，兩路皆安全。
             replayChatAppendedCount = 0
+            // 檢舉 / 封鎖流程的目標留言屬於上一支影片 → 回 idle（封鎖作者集合是使用者層級，保留）。
+            moderation.reset()
             // 換片抵達端也記住新場 videoId：`handleVideoSwitch` 本身不設 `currentVideoId`，若這支影片的
             // channel 之後才（或未）`ingestChannel`，deinit 仍能靠 `lastKnownVideoId` 存到正確的新場快照。
             rememberVideoId(to)
@@ -1977,6 +2026,8 @@ public final class DefaultPlayerTemplate {
             // true 補上 user[]/rush[] 無 id 桶的防線（design.md D3）：即使罕見地又收到一輪 stray
             // 整批 backlog，也整批 skip，不在還原的快照上重複疊加。
             activityFeed.restore(cached.history)
+            // 快取快照可能含之後才被封鎖的作者（sdk-comment-moderation-ios-template）。
+            removeBlockedAuthorsFromFeed()
             seenPushIds = cached.seenPushIds
             hasIngestedBacklog = true
         } else {
@@ -1989,6 +2040,12 @@ public final class DefaultPlayerTemplate {
             // 換片後新場的 id 不應與前一場撞名——chat-push-id-dedupe-template。
             seenPushIds.removeAll()
         }
+    }
+
+    /// 還原快照後，把本 session 已封鎖作者的留言再清一次。
+    private func removeBlockedAuthorsFromFeed() {
+        let blocked = Set(activityFeed.history.compactMap(\.author).filter { moderation.isAuthorBlocked($0) })
+        activityFeed.removeChat(commentIds: [], authors: blocked)
     }
 
     /// 有界（bounded）的「videoId → 上次離開時的 feed 快照」快取，讓 in-place 換片切回本 session

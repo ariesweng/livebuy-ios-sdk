@@ -166,6 +166,13 @@ public struct LiveBottomBarView: View {
     /// not share one closure even if naming allowed it (rb-ios-live-replay-more-menu-and-video-info-live-copy).
     public let onMore: (() -> Void)?
 
+    /// 留言檢舉與封鎖啟用時（`ModerationModel.showsMoreButton`，rb-ios-comment-moderation，design D12
+    /// `LBLiveBottomBar.showMore`），**正常 LIVE 變體**的 TRAILING slot 以「⋯」取代分享鈕的位置
+    /// （分享收進 `LiveMoreSheetView`，比照回放 R32；按鈕總數不變），`onMore` 開啟同一個更多選單。
+    /// 只影響 `trailingActionKind == .share` 的變體：回放（`chatClosed`，LEADING 已有「⋯」、TRAILING 是 CC）、
+    /// upcoming slim 與 bag-only 一律不變。預設 `false` → 全部變體與改動前逐像素相同。
+    public let showsMore: Bool
+
     /// 是否目前已啟用字幕（CC）——僅影響 `chatClosed` 變體 TRAILING slot 的 CC 切換鈕，資料來源與
     /// `OperationRailView` 呼叫端已在用的既有 `PlayerShellModel.subtitleEnabled` 完全同一個欄位
     /// （NOT 一個新 view-model 欄位）。與 `subtitleAvailable`（見其自身 doc comment）一起經
@@ -237,7 +244,8 @@ public struct LiveBottomBarView: View {
         onShare: (() -> Void)? = nil,
         onLike: (() -> Void)? = nil,
         onToggleCC: (() -> Void)? = nil,
-        onMore: (() -> Void)? = nil
+        onMore: (() -> Void)? = nil,
+        showsMore: Bool = false
     ) {
         self.theme = theme
         self.bagCount = bagCount
@@ -255,6 +263,7 @@ public struct LiveBottomBarView: View {
         self.onLike = onLike
         self.onToggleCC = onToggleCC
         self.onMore = onMore
+        self.showsMore = showsMore
     }
 
     // MARK: - Body
@@ -474,15 +483,21 @@ public struct LiveBottomBarView: View {
     /// discipline. This is the slot the OLD (pre-`prerecorded-live-bottom-bar-comment`) Share
     /// button unconditionally occupied; design R32 now puts CC (字幕) there for `chatClosed`
     /// instead (Share itself moves INTO the new「更多」sheet — see `LeadingSlotKind.more`).
-    enum TrailingActionKind: Equatable { case share, cc }
+    enum TrailingActionKind: Equatable { case share, cc, more }
 
     /// Resolve the trailing action slot's variant: `chatClosed` (finished-live-replay, and
     /// not `bagOnly`/`isUpcoming` — those two variants keep their own unrelated trailing
     /// affordance, `share`, unaffected by this swap) → `.cc` (design moves CC INTO share's old
     /// position for this ONE variant); every other combination → `.share` (unchanged). Pure
     /// (no I/O, no UIKit).
-    static func trailingActionKind(bagOnly: Bool, isUpcoming: Bool, chatClosed: Bool) -> TrailingActionKind {
-        (!bagOnly && !isUpcoming && chatClosed) ? .cc : .share
+    ///
+    /// `showsMore`（rb-ios-comment-moderation，design D12）：僅在**正常 LIVE** 變體（非 bagOnly / upcoming /
+    /// chatClosed）才把 `.share` 換成 `.more`；其餘變體不受影響。預設 `false` → 與改動前完全相同。
+    static func trailingActionKind(bagOnly: Bool, isUpcoming: Bool, chatClosed: Bool,
+                                   showsMore: Bool = false) -> TrailingActionKind {
+        if !bagOnly && !isUpcoming && chatClosed { return .cc }
+        if !bagOnly && !isUpcoming && showsMore { return .more }
+        return .share
     }
 
     /// The TRAILING slot's actual content — extracted out of `body`'s inline `switch`
@@ -493,10 +508,15 @@ public struct LiveBottomBarView: View {
     /// THIS slot alone draws). Behavior is byte-identical to the inline `switch` it replaces.
     @ViewBuilder
     private var trailingAction: some View {
-        switch Self.trailingActionKind(bagOnly: bagOnly, isUpcoming: isUpcoming, chatClosed: chatClosed) {
+        switch Self.trailingActionKind(bagOnly: bagOnly, isUpcoming: isUpcoming, chatClosed: chatClosed,
+                                       showsMore: showsMore) {
         case .share:
             iconButton(action: onShare) { ShareGlyph(size: Self.iconGlyphSize, color: .white) }
                 .accessibilityIdentifier(LBAccessibilityID.liveShare)
+        case .more:
+            // moderation 啟用的直播：「⋯」取代分享鈕的位置（分享收進更多選單）。
+            iconButton(action: onMore) { MoreGlyph(size: Self.iconGlyphSize, color: .white) }
+                .accessibilityIdentifier(LBAccessibilityID.liveMore)
         case .cc:
             // 3-state icon (`rb-ios-cc-icon-availability-redesign`, MODIFIED — supersedes the
             // prior 2-state `subtitleEnabled`-only active-fill logic): `CcIconState.resolve`

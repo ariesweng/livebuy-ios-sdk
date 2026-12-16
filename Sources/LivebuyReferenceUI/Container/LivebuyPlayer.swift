@@ -756,6 +756,7 @@ public struct LivebuyPlayer: UIViewControllerRepresentable {
         // likewise a per-shell constant, set once here from `config.showStock` (not template-derived).
         coordinator.productModel?.showStock = config.showStock
         coordinator.feedModel = FeedWinModel(template: template)
+        coordinator.moderationModel = ModerationModel(template: template)
         coordinator.momentsModel = MomentsModel(template: template)
         coordinator.composerController = ChatComposerController()
         coordinator.nicknameController = NicknamePromptController()
@@ -1240,7 +1241,9 @@ public struct LivebuyPlayer: UIViewControllerRepresentable {
                 coordinator?.coverVideoId = videoId
                 player.load(videoId: videoId)
                 config.onVideoSwitched?(videoId)
-            })
+            },
+            // 留言檢舉與封鎖（rb-ios-comment-moderation）：綁同一個 template 的 live bridge。
+            moderationModel: coordinator.moderationModel ?? ModerationModel())
     }
 
     /// Retains the reference-ui models + the single overlay hosting controller for the
@@ -1251,6 +1254,10 @@ public struct LivebuyPlayer: UIViewControllerRepresentable {
         var momentsModel: MomentsModel?
         var productModel: ProductSheetsModel?
         var feedModel: FeedWinModel?
+        /// 留言檢舉與封鎖 bridge（rb-ios-comment-moderation）。綁同一個 template；shopId 與條款同意持久化由
+        /// view-model 自行處理（`player.channel.shop.id`、UserDefaults `lb_moderation_terms_accepted`），
+        /// host 不需注入任何東西。
+        var moderationModel: ModerationModel?
         var composerController: ChatComposerController?
         var nicknameController: NicknamePromptController?
         var loginController: LoginPromptController?

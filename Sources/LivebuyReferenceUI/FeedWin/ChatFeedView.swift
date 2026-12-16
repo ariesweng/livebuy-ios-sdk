@@ -70,6 +70,12 @@ public struct ChatFeedView: View {
     /// template upstream exit `joinEvent(eid:keyword:)`, so the container shape wins.)
     public let onJoinEvent: ((_ eid: Int, _ keyword: String) -> Void)?
 
+    /// 留言長按（rb-ios-comment-moderation，design D12 `onLineLongPress`）。`canLongPress` 判定該列是否
+    /// 可長按（容器傳 `ModerationModel.canOpenActions(for:)`：啟用 **且** 一般觀眾留言）；`onLongPress`
+    /// 是長按動作。任一為 nil → 不掛手勢，渲染樹與改動前相同。
+    public let canLongPress: ((LBFeedItem) -> Bool)?
+    public let onLongPress: ((LBFeedItem) -> Void)?
+
     /// Scrollable history gate (default `false`, sharing the widget `hostScrollable`
     /// convention + the reference-ui "no `ScrollView` on the snapshot path" invariant).
     /// `false` (demo / snapshot / `ImageRenderer`) → the existing pure-`VStack` bottom-
@@ -125,6 +131,8 @@ public struct ChatFeedView: View {
                 pinned: LBPinnedMessage? = nil,
                 hostName: String = "",
                 onJoinEvent: ((_ eid: Int, _ keyword: String) -> Void)? = nil,
+                canLongPress: ((LBFeedItem) -> Bool)? = nil,
+                onLongPress: ((LBFeedItem) -> Void)? = nil,
                 initialAtBottomForTesting: Bool = true) {
         self.theme = theme
         self.items = items
@@ -132,6 +140,8 @@ public struct ChatFeedView: View {
         self.pinned = pinned
         self.hostName = hostName
         self.onJoinEvent = onJoinEvent
+        self.canLongPress = canLongPress
+        self.onLongPress = onLongPress
         self._atBottom = State(initialValue: initialAtBottomForTesting)
     }
 
@@ -401,13 +411,23 @@ public struct ChatFeedView: View {
         (item.userName?.isEmpty == false) ? item.userName! : hostName
     }
 
+    /// PURE：該列的長按動作；`canLongPress` 為 nil 或判定 false、或沒有 `onLongPress` → nil（不掛手勢）。
+    static func longPressAction(for item: LBFeedItem,
+                                canLongPress: ((LBFeedItem) -> Bool)?,
+                                onLongPress: ((LBFeedItem) -> Void)?) -> (() -> Void)? {
+        guard let can = canLongPress, let handler = onLongPress, can(item) else { return nil }
+        return { handler(item) }
+    }
+
     /// Dispatch a feed item to its row renderer by `kind`.
     @ViewBuilder
     private func row(for item: LBFeedItem) -> some View {
         switch item.kind {
         case .chat:
             LBChatLineRow(theme: theme, text: item.text, userName: item.userName,
-                          isHost: item.isHost, isAI: item.isAI, replyText: item.replyText)
+                          isHost: item.isHost, isAI: item.isAI, replyText: item.replyText,
+                          onLongPress: Self.longPressAction(for: item, canLongPress: canLongPress,
+                                                            onLongPress: onLongPress))
         case .eventJoin:
             LBEventJoinLineRow(
                 theme: theme,
@@ -561,10 +581,15 @@ struct LBChatLineRow: View {
     /// icon-hide` 不渲染）+ 中性色氣泡 + accent 色底名牌（內容＝`userName`，`rb-ios-chat-
     /// message-line-restyle`，design R30：取代先前的整片 accent 氣泡 +「主播」實心標）。
     var isHost: Bool = false
-    /// AI 自動回覆。`true` → `sparkles` 軌 glyph +「AI」外框標（疊在主播回覆版型上）。
+    /// AI 自動回覆。`true` → 名牌後加實心灰底「AI」標（疊在主播回覆版型上；`rb-ios-chat-ai-tag-reply-
+    /// line`，design D11，取代先前的外框標）。`sparkles` 軌 glyph 依 `rb-ios-feed-avatar-icon-hide` 不渲染。
     var isAI: Bool = false
-    /// 主播回覆 / AI 回覆 的被回覆引用內容。非 nil → 氣泡內加引用框（只顯引用文字）。
+    /// 主播回覆 / AI 回覆 / 歡迎訊息 的被回覆引用內容（view-model 已組好，原樣顯示）。非空 → 名稱
+    /// 上方加一行灰色引用列（回覆圖示 + 文字，`rb-ios-chat-ai-tag-reply-line`，design D11）。
     var replyText: String? = nil
+    /// 長按動作（留言檢舉與封鎖，rb-ios-comment-moderation，design D12）。非 nil → **僅觀眾留言氣泡本身**
+    /// 掛長按（>450ms）手勢與對應 accessibility action；nil（預設）→ 渲染樹與改動前相同。
+    var onLongPress: (() -> Void)? = nil
 
     /// 是否帶角色版型（主播 / 回覆 / AI）。皆 false → 走既有觀眾留言路徑（byte-identical）。
     private var hasRole: Bool { isHost || isAI || (replyText?.isEmpty == false) }
@@ -589,7 +614,7 @@ struct LBChatLineRow: View {
         // 性修正。
         HStack(alignment: .center, spacing: 8) {
             // 無角色 → 既有暱稱內聯前綴氣泡（byte-identical）；有角色 → 角色版型氣泡。
-            if hasRole { roleBubble } else { bubble }
+            if hasRole { roleBubble } else { bubble.lbModerationLongPress(onLongPress) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -624,28 +649,36 @@ struct LBChatLineRow: View {
         }
     }
 
-    // MARK: - 角色版型氣泡（主播標 / 引用框 / AI 標），對齊 `LBChatLine`
+    // MARK: - 角色版型氣泡（引用列 / 主播名牌 / AI 標），對齊 `LBChatLine`
 
     private var roleBubble: some View {
         VStack(alignment: .leading, spacing: 3) {
+            // 引用列（主播回覆 / AI 回覆 / 歡迎訊息，`rb-ios-chat-ai-tag-reply-line`，design D11）：
+            // 名稱**上方**一行灰色小字——回覆圖示 + view-model 給的 `replyText`（原樣顯示），
+            // 無底框、無分隔線、單行省略；與名稱列的間距沿用 VStack `spacing: 3`（＝設計
+            // `marginBottom: 3`）。取代先前名稱下方的「左直條 + 暗底」引用框。
+            if let reply = replyText, !reply.isEmpty {
+                replyLine(reply)
+            }
             // header：名字 / 名牌 +「AI」標（以版型而非顏色區分）+ 冒號.
             //
             // `rb-ios-chat-message-line-restyle`（design R30，2026-09-03）：主播身分
             // 不再靠獨立的固定字串「主播」實心標——`userName` 本身直接放進一個 accent
             // 色底名牌（`roleTag(name, solid: true, bg: theme.accent)`），取代先前
-            // 「暱稱文字（獨立 `Text`）+ 獨立『主播』badge」兩個並排元素。AI 外框標
+            // 「暱稱文字（獨立 `Text`）+ 獨立『主播』badge」兩個並排元素。AI 標
             // （`isAI` 時）不受影響，與主播名牌並存（AI 訊息本身也帶 `isHost == true`）。
             // 非主播但仍走角色版型（`hasRole == true && isHost == false`，例如僅帶
             // `replyText` 的少見情境）的暱稱顏色從白 `0.66` 改固定 `#FBB0B7`（粉色，
             // 對齊 design 的觀眾識別色）。
             // `rb-ios-chat-header-colon-spacing-fix`：外層 `HStack(spacing: 0)` 讓冒號
-            // 與名牌 / AI 標群組零間距貼齊——`spacing: 5` 只保留在內層，只管「名牌 / 暱稱」
-            // 與「AI 標」之間的間距（對齊設計稿 `moments.jsx` `gap: 5` 只作用於這兩者之間，
+            // 與名牌 / AI 標群組零間距貼齊——內層間距（原 `5`，design D11 起 `4`）只管「名牌 / 暱稱」
+            // 與「AI 標」之間的間距（對齊設計稿 `moments.jsx` `gap` 只作用於這兩者之間，
             // 冒號是外層獨立 sibling `<span>`，不共用這份間距）。先前把冒號一併塞進同一個
             // `HStack(spacing: 5)`，導致冒號多吃一份不該有的 `5pt` 間距——即本次要修正的
             // 偏差。
             HStack(spacing: 0) {
-                HStack(spacing: 5) {
+                // 名牌 ↔ AI 標間距 4（design D11 `gap: 4`，原 5）。
+                HStack(spacing: Self.nameToAITagSpacing) {
                     if let name = userName, !name.isEmpty {
                         if isHost {
                             roleTag(name, solid: true, bg: theme.accent)
@@ -657,7 +690,7 @@ struct LBChatLineRow: View {
                         }
                     }
                     if isAI {
-                        roleTag("AI", solid: false)
+                        aiTag
                     }
                 }
                 // 冒號（design R30）：`hasRole == true` 路徑自本輪起也統一補冒號，比照
@@ -678,22 +711,6 @@ struct LBChatLineRow: View {
                     .font(.system(size: 11.5 * theme.fontScale, weight: .regular))
                     .foregroundColor(.white)
             }
-            // 引用框（主播回覆 / AI 回覆）：左側直條 + 暗底，只顯引用文字（後端無引用者名）。
-            if let reply = replyText, !reply.isEmpty {
-                HStack(spacing: 6) {
-                    RoundedRectangle(cornerRadius: 1)
-                        .fill(Color.white.opacity(0.7))
-                        .frame(width: 2)
-                    Text(reply)
-                        .font(.system(size: 10.5 * theme.fontScale, weight: .regular))
-                        .foregroundColor(.white.opacity(0.82))
-                        .lineLimit(1)
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(RoundedRectangle(cornerRadius: 5).fill(Color.black.opacity(0.26)))
-                .fixedSize(horizontal: false, vertical: true)
-            }
             // 訊息文字。主播 / AI / 引用回覆屬權威訊息 → 不限行數完整顯示
             // （chat-host-message-full-lines-refui）。一般觀眾留言的 `bubble` 仍維持
             // `.lineLimit(2)`（避免洗頻 / 版面爆量），此處只放開角色氣泡 `roleBubble`。
@@ -712,9 +729,48 @@ struct LBChatLineRow: View {
                 .fill(Color.black.opacity(0.42)))
     }
 
+    /// 名牌 ↔「AI」標的水平間距（design D11 `moments.jsx` `gap: 4`）。internal 供測試斷言。
+    static let nameToAITagSpacing: CGFloat = 4
+
+    /// 引用列文字 / 圖示色（design D11 `#A0A0A0`）。internal 供測試斷言。
+    static let replyLineColor: Color = Color(hex: "#A0A0A0") ?? .gray
+
+    /// 「AI」標底色（design D11 `rgba(60,60,60,0.72)`）。internal 供測試斷言。
+    static let aiTagFill: Color = Color(.sRGB, red: 60.0 / 255, green: 60.0 / 255, blue: 60.0 / 255,
+                                        opacity: 0.72)
+
+    /// 「AI」標（`rb-ios-chat-ai-tag-reply-line`，design D11）：實心 `rgba(60,60,60,0.72)` 底、白字、
+    /// 字重 500（`.medium`）、不換行；尺寸沿用名牌公式（字級 9、高 14、左右 5、圓角 4）。文字固定
+    /// 英文「AI」不翻譯。取代先前的透明底 + 白 0.55 外框。
+    private var aiTag: some View {
+        Text(verbatim: "AI")
+            .font(.system(size: 9 * theme.fontScale, weight: .medium))
+            .foregroundColor(.white)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 5)
+            .frame(height: 14)
+            .background(RoundedRectangle(cornerRadius: 4).fill(Self.aiTagFill))
+    }
+
+    /// 引用列（design D11 `LBChatLine` `reply`）：回覆圖示（9pt）+ 引用文字（10pt regular），
+    /// 皆 `#A0A0A0`，圖示與文字間距 4（設計 `marginRight: 4`），單行尾端省略。
+    private func replyLine(_ reply: String) -> some View {
+        HStack(alignment: .center, spacing: 4) {
+            ReplyGlyph(size: 9 * theme.fontScale, color: Self.replyLineColor)
+            Text(reply)
+                .font(.system(size: 10 * theme.fontScale, weight: .regular))
+                .foregroundColor(Self.replyLineColor)
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
     /// 名字 / 角色標。`solid`=true → 實心，底色為 `bg`（`isHost` 名牌用 `theme.accent`；
-    /// 未指定回退既有白 0.22，維持 AI 標既有呼叫點原始碼相容）；`solid`=false → 透明 +
-    /// 白 0.55 邊框（AI 標，`bg` 對此分支無作用）。`bg` 參數為 `rb-ios-chat-message-line-
+    /// 未指定回退既有白 0.22）；`solid`=false → 透明 + 白 0.55 邊框（`bg` 對此分支無作用；原為
+    /// AI 標，`rb-ios-chat-ai-tag-reply-line` 起 AI 標改走獨立的 `aiTag`，此分支已無呼叫點，保留
+    /// 以維持 helper 簽名不變）。`bg` 參數為 `rb-ios-chat-message-line-
     /// restyle`（design R30）新增，對齊設計原始碼 `moments.jsx` 的 `tag(label, solid, bg)`
     /// helper 同步擴充第三參數（主播名牌需要指定 accent 底色，取代固定字串「主播」）。
     @ViewBuilder
@@ -742,7 +798,7 @@ struct LBChatLineRow: View {
     /// Translucent dark bubble. ACT_BUBBLE: radius 12, black 0.42, padding h11/v4.
     /// Vertical padding tightened from 5→3 (rb-ios-chat-bubble-padding-tighten) to
     /// align with `roleBubble`'s existing compact-spacing convention (its inner
-    /// `VStack(spacing: 3)` / reply-quote `.padding(.vertical, 3)`), then widened
+    /// `VStack(spacing: 3)`; the reply line above the name has no box/padding since rb-ios-chat-ai-tag-reply-line), then widened
     /// 3→4 (rb-ios-guest-bubble-padding-widen — an owner-directed product judgment
     /// call to shrink the residual cross-platform visual gap vs Android's guest
     /// bubble, whose own line-height metrics run taller even at the same nominal

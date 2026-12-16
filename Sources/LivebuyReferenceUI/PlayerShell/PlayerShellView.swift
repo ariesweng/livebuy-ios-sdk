@@ -379,6 +379,16 @@ public struct PlayerShellView: View {
     /// (baseline unchanged).
     private let onMoreSheetPresentedChange: ((Bool) -> Void)?
 
+    /// 留言檢舉與封鎖啟用（`ModerationModel.showsMoreButton`，rb-ios-comment-moderation，design D12
+    /// `LBLiveBottomBar.showMore`）：**直播**底部列的「⋯」取代分享鈕的位置（分享收進更多選單），更多選單
+    /// 第 3 格出現「封鎖名單」。由容器（`PlayerOverlayRootView`）每次 render 依 `moderationModel` 現算傳入；
+    /// 預設 `false` → 底部列 / 更多選單與改動前逐像素相同。
+    private let showsModerationEntry: Bool
+
+    /// 更多選單「封鎖名單」格 tap → 容器開啟封鎖名單（`ModerationModel.openBlockList()`）。nil（預設）→
+    /// 該格 inert。本 view 先關掉更多選單再轉發（單一 `openSheet` 語意，與分享 / 客服一致）。
+    private let onOpenBlockList: (() -> Void)?
+
     /// Reports `hidesChatFeedForReplayCaption` (`model.isFinishedLiveReplay && model
     /// .subtitleEnabled`) — its initial value and every change — to the container, so it can
     /// additionally hide the family-2 chat feed (`FeedWinOverlayView`'s `ChatFeedView`, a sibling
@@ -846,6 +856,8 @@ public struct PlayerShellView: View {
                 onCleanModeChange: ((Bool) -> Void)? = nil,
                 onMoreSheetPresentedChange: ((Bool) -> Void)? = nil,
                 onReplayCaptionHidesChatChange: ((Bool) -> Void)? = nil,
+                showsModerationEntry: Bool = false,
+                onOpenBlockList: (() -> Void)? = nil,
                 isScrubbingForTesting: Bool = false,
                 scrubBarExpandedForTesting: Bool = false,
                 cleanModeForTesting: Bool = false,
@@ -889,6 +901,8 @@ public struct PlayerShellView: View {
         self.onCleanModeChange = onCleanModeChange
         self.onMoreSheetPresentedChange = onMoreSheetPresentedChange
         self.onReplayCaptionHidesChatChange = onReplayCaptionHidesChatChange
+        self.showsModerationEntry = showsModerationEntry
+        self.onOpenBlockList = onOpenBlockList
         self.seekByForTesting = seekByForTesting
         self.seekToastForTesting = seekToastForTesting
         self.cleanModeTapSchedule = cleanModeTapSchedule
@@ -2018,7 +2032,9 @@ public struct PlayerShellView: View {
                         onToggleCC: { model.toggleSubtitle() },
                         // 「更多」(⋯) → open `LiveMoreSheetView` (chatClosed-only leading slot;
                         // design R32, rb-ios-live-replay-more-menu-and-video-info-live-copy).
-                        onMore: { withAnimation { liveMoreSheetPresented = true } })
+                        onMore: { withAnimation { liveMoreSheetPresented = true } },
+                        // 直播底部列「⋯」取代分享鈕（moderation 啟用才為 true；rb-ios-comment-moderation）。
+                        showsMore: showsModerationEntry)
                         // rb-ios-live-bottom-bar-16pt-align: no static offset here — LiveBottomBarView
                         // itself now owns the full 16pt bottom inset internally (barBottomPadding), so
                         // its background sits flush against the true bottom edge (design `bottom: 0`).
@@ -2209,7 +2225,13 @@ public struct PlayerShellView: View {
                 onContact: {
                     withAnimation { liveMoreSheetPresented = false }
                     withAnimation { contactMerchantPresented = true }
-                })
+                },
+                // 封鎖名單（第 3 格，僅 moderation 啟用時注入；rb-ios-comment-moderation）：先關閉本選單，
+                // 再轉發容器的 `openBlockList`（單一 `openSheet` 語意，與分享 / 客服一致）。
+                onBlockList: showsModerationEntry ? {
+                    withAnimation { liveMoreSheetPresented = false }
+                    onOpenBlockList?()
+                } : nil)
         }
         // 「聯絡商家」confirm modal — composed ABOVE the info-panel sheet AND the「更多」sheet
         // so it overlays either.

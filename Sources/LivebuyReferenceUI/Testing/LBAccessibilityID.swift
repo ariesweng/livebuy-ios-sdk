@@ -110,6 +110,40 @@ public enum LBAccessibilityID {
     public static let liveMoreSheet = "lb_live_more_sheet"
     public static let liveMoreShare = "lb_live_more_share"
     public static let liveMoreContact = "lb_live_more_contact"
+    /// 更多選單第 3 格「封鎖名單」（僅 moderation 啟用時，rb-ios-comment-moderation）。
+    public static let liveMoreBlockList = "lb_live_more_blocklist"
+
+    // 留言檢舉與封鎖（rb-ios-comment-moderation，design D12）。
+    /// 長按選單（`ChatActionSheetView`）。
+    public static let moderationActionSheet = "lb_moderation_action_sheet"
+    public static let moderationActionPreview = "lb_moderation_action_preview"
+    public static let moderationActionReport = "lb_moderation_action_report"
+    public static let moderationActionBlock = "lb_moderation_action_block"
+    public static let moderationActionBlockList = "lb_moderation_action_blocklist"
+    public static let moderationActionCancel = "lb_moderation_action_cancel"
+    /// 檢舉理由 sheet（`ReportReasonSheetView`）。
+    public static let moderationReportSheet = "lb_moderation_report_sheet"
+    public static func moderationReportReason(_ id: Int) -> String { "lb_moderation_report_reason_\(id)" }
+    public static let moderationReportNote = "lb_moderation_report_note"
+    public static let moderationReportNoteCounter = "lb_moderation_report_note_counter"
+    public static let moderationReportSubmit = "lb_moderation_report_submit"
+    public static let moderationReportContact = "lb_moderation_report_contact"
+    /// 條款同意對話框（`TermsConsentDialogView`）。
+    public static let moderationTermsDialog = "lb_moderation_terms_dialog"
+    public static let moderationTermsScrim = "lb_moderation_terms_scrim"
+    public static let moderationTermsLink = "lb_moderation_terms_link"
+    public static let moderationTermsAgree = "lb_moderation_terms_agree"
+    public static let moderationTermsDecline = "lb_moderation_terms_decline"
+    /// 封鎖名單 sheet（`BlockListSheetView`）。
+    public static let moderationBlockListSheet = "lb_moderation_blocklist_sheet"
+    public static let moderationBlockListLoading = "lb_moderation_blocklist_loading"
+    public static let moderationBlockListEmpty = "lb_moderation_blocklist_empty"
+    public static let moderationBlockListFailed = "lb_moderation_blocklist_failed"
+    public static let moderationBlockListContact = "lb_moderation_blocklist_contact"
+    public static func moderationBlockListRow(_ blockId: String) -> String { "lb_moderation_blocklist_row_\(blockId)" }
+    public static func moderationBlockListUnblock(_ blockId: String) -> String { "lb_moderation_blocklist_unblock_\(blockId)" }
+    /// outcome toast（`ModerationOverlayView`）。
+    public static let moderationToast = "lb_moderation_toast"
 
     public static let momentCountdownRoot = "lb_moment_countdown_root"
 

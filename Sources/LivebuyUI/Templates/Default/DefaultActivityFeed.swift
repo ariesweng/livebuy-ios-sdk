@@ -100,10 +100,17 @@ public struct LBFeedItem: Equatable {
     /// has NO "join succeeded" callback). Ignored for non-eventJoin rows.
     public internal(set) var joined: Bool
 
+    // MARK: - Moderation identity (sdk-comment-moderation-ios-template)
+    /// `.chat` only — 觀眾留言的後端留言 id（`LBPushMsg.id` / `LBComment.id`，String）。僅**一般觀眾留言**
+    /// 帶值；主播 / AI / 歡迎 / 系統訊息與舊後端缺鍵皆為 `nil`（→ 不可檢舉 / 封鎖）。
+    public let commentId: String?
+    /// `.chat` only — 觀眾留言的 16 字元作者鍵（`author`），供封鎖後依 `authors` 清畫面。缺鍵 → `nil`。
+    public let author: String?
+
     public init(kind: Kind, text: String, userName: String? = nil, winner: LBWinner? = nil,
                 eid: Int? = nil, keyword: String? = nil, joined: Bool = false,
                 isHost: Bool = false, isAI: Bool = false, replyText: String? = nil,
-                price: String? = nil) {
+                price: String? = nil, commentId: String? = nil, author: String? = nil) {
         self.kind = kind
         self.text = text
         self.userName = userName
@@ -115,6 +122,15 @@ public struct LBFeedItem: Equatable {
         self.isAI = isAI
         self.replyText = replyText
         self.price = price
+        self.commentId = commentId
+        self.author = author
+    }
+
+    /// 是否為可檢舉 / 封鎖的一般觀眾留言（純判定，與「商家是否啟用 moderation」無關——入口旗標在
+    /// `DefaultModeration.isModerationEnabled`）。主播 / AI / 歡迎 / 活動 / 系統列與缺 `commentId`（舊後端）
+    /// 一律 false。
+    public var isReportable: Bool {
+        kind == .chat && !isHost && !isAI && !(commentId ?? "").isEmpty
     }
 
     /// Convenience: the tier if this is an activity row, else nil.
@@ -135,6 +151,7 @@ public struct LBFeedItem: Equatable {
             && lhs.eid == rhs.eid && lhs.keyword == rhs.keyword && lhs.joined == rhs.joined
             && lhs.isHost == rhs.isHost && lhs.isAI == rhs.isAI && lhs.replyText == rhs.replyText
             && lhs.price == rhs.price
+            && lhs.commentId == rhs.commentId && lhs.author == rhs.author
     }
 }
 
@@ -229,7 +246,8 @@ public final class DefaultActivityFeed {
     /// AI 回覆；皆帶預設值，使既有觀眾留言（`.comment`）呼叫點 byte-identical。`replyText` 為
     /// 後端 `LBPushMsg.reply` 帶來的獨立引用字串（NOT split from `text`）。
     public func appendChat(text: String, name: String? = nil,
-                           isHost: Bool = false, replyText: String? = nil, isAI: Bool = false) {
+                           isHost: Bool = false, replyText: String? = nil, isAI: Bool = false,
+                           commentId: String? = nil, author: String? = nil) {
         // Normalize the author nickname: a missing / blank name → nil so the
         // reference-ui falls back to its text-only chat row (chat-nickname-display).
         let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -238,7 +256,31 @@ public final class DefaultActivityFeed {
         let trimmedReply = replyText?.trimmingCharacters(in: .whitespacesAndNewlines)
         let reply = (trimmedReply?.isEmpty == false) ? trimmedReply : nil
         append(LBFeedItem(kind: .chat, text: text, userName: userName,
-                          isHost: isHost, isAI: isAI, replyText: reply))
+                          isHost: isHost, isAI: isAI, replyText: reply,
+                          commentId: commentId, author: author))
+    }
+
+    // MARK: - Moderation removal (sdk-comment-moderation-ios-template)
+
+    /// 依留言 id / 作者鍵移除聊天列（`removed` 輪詢結果、封鎖後清畫面）。只動 `.chat` 列；**冪等**——
+    /// 沒有相符項目（重複的 `removed`、項目早已被 tail-retain 擠掉）完全不動、不觸發 `onMutation`。
+    public func removeChat(commentIds: Set<String>, authors: Set<String>) {
+        let kept = Self.removingChat(history, commentIds: commentIds, authors: authors)
+        guard kept.count != history.count else { return }
+        history = kept
+        onMutation?()
+    }
+
+    /// Pure：過濾掉 `commentId` 或 `author` 相符的 `.chat` 列，保留其餘順序。
+    static func removingChat(_ items: [LBFeedItem], commentIds: Set<String>,
+                             authors: Set<String>) -> [LBFeedItem] {
+        guard !commentIds.isEmpty || !authors.isEmpty else { return items }
+        return items.filter { item in
+            guard item.kind == .chat else { return true }
+            if let id = item.commentId, commentIds.contains(id) { return false }
+            if let a = item.author, authors.contains(a) { return false }
+            return true
+        }
     }
 
     /// A SYSTEM / 商品推播 notice (e.g. 「商品開賣」) surfaced as a chat row but DE-DUPED. The

@@ -53,15 +53,21 @@ public struct LiveMoreSheetView: View {
     /// 客服 tap → host-wired「聯絡商家」confirm-modal intent (mirrors
     /// `VideoInfoPanelView.onContactMerchant` / the side-rail service-link tap). nil → inert.
     private let onContact: (() -> Void)?
+    /// 封鎖名單 tap（留言檢舉與封鎖，rb-ios-comment-moderation，design D12）。**非 nil 才畫第 3 格**
+    /// 「封鎖名單」（`block` 圖示）——容器只在 `moderation.isModerationEnabled` 時注入；nil（預設 /
+    /// 未啟用 / demo / snapshot）→ 第 3 格維持既有 `.hidden()` 佔位、像素與改動前完全相同。
+    private let onBlockList: (() -> Void)?
 
     public init(
         theme: ReferenceUITheme,
         onShare: (() -> Void)? = nil,
-        onContact: (() -> Void)? = nil
+        onContact: (() -> Void)? = nil,
+        onBlockList: (() -> Void)? = nil
     ) {
         self.theme = theme
         self.onShare = onShare
         self.onContact = onContact
+        self.onBlockList = onBlockList
     }
 
     public var body: some View {
@@ -83,10 +89,18 @@ public struct LiveMoreSheetView: View {
                     accessibilityID: LBAccessibilityID.liveMoreContact
                 ) { fg in ContactGlyph(size: Self.iconSize, color: fg) }
 
-                // Two hidden placeholder columns (design `visibility: hidden` — reserved
-                // width, no visible affordance, never tappable). Mirrors the design's own
-                // 2 unwired slots verbatim (design.md "Non-Goals").
-                placeholderColumn
+                // 第 3 格：moderation 啟用時為「封鎖名單」（design `moderationEnabled ?
+                // blocklist : placeholder1`，D12）；未啟用則維持 `.hidden()` 佔位。第 4 格恆為佔位
+                // （design `placeholder2`）。佔位 = design `visibility: hidden` — reserved width, no
+                // visible affordance, never tappable（design.md "Non-Goals"）。
+                if let onBlockList = onBlockList {
+                    actionColumn(
+                        label: Self.blockListLabel, action: onBlockList,
+                        accessibilityID: LBAccessibilityID.liveMoreBlockList
+                    ) { fg in BlockGlyph(size: Self.iconSize, color: fg) }
+                } else {
+                    placeholderColumn
+                }
                 placeholderColumn
             }
             .padding(.horizontal, Self.horizontalPadding)
@@ -152,6 +166,7 @@ public struct LiveMoreSheetView: View {
 
     static var shareLabel: String { ReferenceUIStrings.text("common_share") }
     static var contactLabel: String { ReferenceUIStrings.text("live_more_contact") }
+    static var blockListLabel: String { ReferenceUIStrings.text("moderation_more_blocklist") }
 }
 
 // MARK: - Preview (deterministic demo)
