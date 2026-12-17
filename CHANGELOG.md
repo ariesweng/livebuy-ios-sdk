@@ -5,6 +5,28 @@ All notable changes to the Livebuy iOS SDK will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.38.0] - 2026-12-17
+
+> **Minor（iOS＋Android 同發）。** 條款同意改為「進入主播放時」跳出（取代 `4.37.0` 的「第一次看到聊天室留言」）；只動 `LivebuyUI`（view-model）的行為，
+> `LivebuySDK`（core）與 `LivebuyReferenceUI` 的發佈內容沒有變更。**無公開 API 變動、無 BREAKING**，但 drop-in 預設行為改變，故判 minor。
+> 完整敘述見 [`docs/release-notes/v4.38.0.md`](../docs/release-notes/v4.38.0.md)。
+
+### Added
+
+- （無）
+
+### Changed
+
+- ⚠️ **drop-in 行為改變（view-model，`LivebuyUI`）**：商家啟用 moderation、使用者尚未同意、本次播放 session 未明確按「暫不同意」時，播放狀態第一次進入 `playing`（每一次 `playing` 通知都判定）即跳出條款；
+  不再依賴聊天列（聊天室關閉或沒有留言也會跳）。片頭（`startScreenPlaying`）與直播預告倒數（`awaitingLive`）期間不跳；直播與回放一致。
+- 同意／拒絕語意不變：「同意並繼續」寫裝置紀錄；只有明確按「暫不同意」才算拒絕（只關閉、不寫紀錄、同一次播放 session 內不再問）；**拒絕後每次開新播放器再問**，同一播放器內就地換片不重問；已同意任何情況都不再問。
+  保險攔截（第一次檢舉／封鎖前攔截）與 `hostManaged`（SDK 不顯示條款）不變。
+- `LBModerationPendingAction.enterChat` 保留原名，語意改為「進場」；公開型別無變動（`DefaultModeration.hasChatProvider` 等被移除或改名者皆為 internal）。
+
+### Fixed
+
+- （無）
+
 ## [4.37.0] - 2026-12-17
 
 > **Minor（iOS＋Android 同發）。** 留言檢舉與封鎖調整：host 可自理條款同意、條款同意提前、檢舉成功立刻隱藏該則留言、長按選單末項改「封鎖名單」；

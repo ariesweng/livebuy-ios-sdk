@@ -39,8 +39,8 @@ public struct LBModerationTarget: Equatable {
 public enum LBModerationPendingAction: Equatable {
     case report
     case block
-    /// 提前條款（第一次看到聊天室留言時彈出，`termsConsent` 的 `target` 為 `nil`）：沒有待續動作，
-    /// 同意後直接回 `idle`、留在聊天室。
+    /// 提前條款（進入主播放時彈出，`termsConsent` 的 `target` 為 `nil`）：沒有待續動作，
+    /// 同意後直接回 `idle`、繼續觀看。名稱沿用舊稱（語意由「進聊天室」改為「進場」），為避免再次破壞公開型別而不改名。
     case enterChat
 }
 
@@ -127,7 +127,7 @@ enum LBModerationEvent: Equatable {
     case chooseBlock
     case acceptTerms
     case declineTerms
-    /// 第一次看到聊天室留言：提前彈條款（是否該彈由 `shouldPromptTerms` 決定）。
+    /// 進入主播放：提前彈條款（是否該彈由 `shouldPromptTerms` 決定）。
     case promptTermsOnEnter
     case beginReport
     case finish
@@ -184,12 +184,22 @@ extension DefaultModeration {
         mode == .hostManaged || stored
     }
 
-    /// PURE：是否該在「第一次看到聊天室留言」時提前彈條款。只有 `idle`（不打斷其他 sheet / 對話框）、
-    /// 商家啟用、尚未（有效）同意、本 session 未拒絕過、feed 已有聊天列時為 true。
+    /// PURE：是否該在「進入主播放」時提前彈條款。只有 `idle`（不打斷其他 sheet / 對話框）、
+    /// 商家啟用、尚未（有效）同意、本 session 未拒絕過、已進入主播放（`playing`）時為 true。
     static func shouldPromptTerms(enabled: Bool, termsAccepted: Bool, declinedThisSession: Bool,
-                                  hasChat: Bool, state: LBModerationState) -> Bool {
+                                  enteredMainPlayback: Bool, state: LBModerationState) -> Bool {
         guard case .idle = state else { return false }
-        return enabled && !termsAccepted && !declinedThisSession && hasChat
+        return enabled && !termsAccepted && !declinedThisSession && enteredMainPlayback
+    }
+
+    /// PURE：由標準化播放狀態推導「是否已進入主播放」。`playing` 為真；`loading`／`startScreenPlaying`
+    /// （片頭）／`awaitingLive`（直播預告倒數）為假；其他（`buffering`／`paused`／`ended`／`error` 等）維持原值。
+    static func nextEnteredMainPlayback(current: Bool, canonicalState: String) -> Bool {
+        switch canonicalState {
+        case "playing": return true
+        case "loading", "startScreenPlaying", "awaitingLive": return false
+        default: return current
+        }
     }
 
     /// PURE：這次狀態轉移是不是使用者對條款的「拒絕」——只有明確按「暫不同意」（`declineTerms`，含檢舉 /
@@ -273,8 +283,8 @@ public final class DefaultModeration {
     /// session = 本 `DefaultModeration` 實例的生命週期（隨 `DefaultPlayerTemplate` 建立 / 釋放）。
     /// 使用者在本 session 內明確按過「暫不同意」→ 不再提前詢問；非持久化。
     private var declinedTermsThisSession = false
-    /// feed 目前是否已有聊天列（由 template 接線）。
-    var hasChatProvider: () -> Bool = { false }
+    /// 播放器是否已進入主播放（標準化 `playing`）；由 template 餵入的狀態通知推導，換片 `reset()` 清除。
+    private(set) var hasEnteredMainPlayback = false
     /// 本 session 已檢舉成功的留言 id，供新進（輪詢回聲 / 回放重建 / 還原快照）列過濾。
     private var reportedCommentIds: Set<String> = []
     /// 本 session 已封鎖的作者鍵（blockId → authors），供換片還原快照 / 回放重建 / 即時 push 過濾。
@@ -332,12 +342,19 @@ public final class DefaultModeration {
         apply(.openActions(target))
     }
 
-    /// 第一次看到聊天室留言時由 template 呼叫（feed 變動、回到 `idle` 都會再判定）：商家啟用、尚未同意、
-    /// `sdkManaged`、本 session 未拒絕過時，進 `termsConsent(nil, .enterChat)`。非 `idle` 時不打斷。
+    /// template 收到標準化播放狀態通知時呼叫：更新「是否已進入主播放」，並在 `playing` 通知時判定提前條款。
+    func handlePlayerState(_ canonicalState: String) {
+        hasEnteredMainPlayback = Self.nextEnteredMainPlayback(current: hasEnteredMainPlayback,
+                                                              canonicalState: canonicalState)
+        if canonicalState == "playing" { evaluateEntryPrompt() }
+    }
+
+    /// 進入主播放時由 `handlePlayerState` 呼叫（回到 `idle` 也會再判定）：商家啟用、尚未同意、
+    /// `sdkManaged`、本 session 未拒絕過、已進入主播放時，進 `termsConsent(nil, .enterChat)`。非 `idle` 時不打斷。
     func evaluateEntryPrompt() {
         guard state == .idle, !declinedTermsThisSession, !effectiveTermsAccepted else { return }
         guard Self.shouldPromptTerms(enabled: isModerationEnabled, termsAccepted: false,
-                                     declinedThisSession: false, hasChat: hasChatProvider(),
+                                     declinedThisSession: false, enteredMainPlayback: hasEnteredMainPlayback,
                                      state: state) else { return }
         apply(.promptTermsOnEnter)
     }
@@ -458,6 +475,7 @@ public final class DefaultModeration {
 
     /// 換片 / 釋放：回到 `idle`（目標留言屬於上一支影片）。封鎖作者集合是使用者層級，**保留**。
     func reset() {
+        hasEnteredMainPlayback = false
         guard state != .idle || lastOutcome != nil else { return }
         state = .idle
         lastOutcome = nil
@@ -470,7 +488,7 @@ public final class DefaultModeration {
         let next = Self.reduce(state, event, termsAccepted: effectiveTermsAccepted)
         guard next != state else { return }
         if Self.isTermsRefusal(from: state, event: event, to: next) { declinedTermsThisSession = true }
-        // `cancel()` 關閉提前條款：只收起對話框，當次不重判（避免連彈），等下一次 feed 變動再判定。
+        // `cancel()` 關閉提前條款：只收起對話框，當次不重判（避免連彈），等下一次 `playing` 狀態通知再判定。
         var closedEntryPrompt = false
         if case .termsConsent(_, .enterChat) = state, event == .cancel { closedEntryPrompt = true }
         state = next

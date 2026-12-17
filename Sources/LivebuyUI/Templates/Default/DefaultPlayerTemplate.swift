@@ -558,9 +558,6 @@ public final class DefaultPlayerTemplate {
         moderation.removeFromFeed = { [weak self] authors, commentIds in
             self?.activityFeed.removeChat(commentIds: commentIds, authors: authors)
         }
-        moderation.hasChatProvider = { [weak self] in
-            self?.activityFeed.history.contains { $0.kind == .chat } ?? false
-        }
         moderation.onMutation = { [weak self] in self?.notifyChange() }
     }
 
@@ -594,8 +591,6 @@ public final class DefaultPlayerTemplate {
     private func wireChangeNotification() {
         activityFeed.onMutation = { [weak self] in
             self?.notifyChange()
-            // 第一次看到聊天室留言 → 提前條款（comment-moderation-adjustments-ios-template）。
-            self?.moderation.evaluateEntryPrompt()
         }
         winClaim.onMutation = { [weak self] in self?.notifyChange() }
         activeEvent.onMutation = { [weak self] in self?.notifyChange() }
@@ -693,6 +688,9 @@ public final class DefaultPlayerTemplate {
     func handlePlayerStateChange(state: String) {
         lbuiDebugLog("[DefaultTemplate] playerState: \(state)")
         errorState.handleStateChange(state)
+        // 進入主播放（`playing`）→ 提前條款；片頭 / 預告 / 載入中只更新「尚未進入主播放」
+        // （comment-moderation-entry-trigger-ios-template）。
+        moderation.handlePlayerState(state)
         // StartScreen splash phase derives from the player state + `channel.start`
         // presence (D2). `startScreenPlaying` → splash ONLY when start is non-empty.
         // Read `channel.start` (loaded before this state) rather than `momentState.startUrl`,
