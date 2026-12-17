@@ -150,7 +150,7 @@ extension ReferenceUIStrings {
         "moderation_action_title": "選擇對這則留言的動作",
         "moderation_action_report": "檢舉留言",
         "moderation_action_block": "封鎖 {name}",
-        "moderation_action_blocklist": "封鎖名單與聯絡我們",
+        "moderation_action_blocklist": "封鎖名單",
         "moderation_report_title": "檢舉留言",
         "moderation_report_note_placeholder": "補充說明（選填）",
         "moderation_report_submit": "送出檢舉",

@@ -22,7 +22,7 @@ import LivebuyUI
 struct ModerationSheetActions {
     let report: () -> Void
     let block: () -> Void
-    /// 長按選單的「封鎖名單與聯絡我們」：先關掉選單再開名單（單一畫面語意）。
+    /// 長按選單的「封鎖名單」：先關掉選單再開名單（單一畫面語意）。
     let openBlockList: () -> Void
     let cancel: () -> Void
     let submit: (_ reason: Int, _ note: String) -> Void

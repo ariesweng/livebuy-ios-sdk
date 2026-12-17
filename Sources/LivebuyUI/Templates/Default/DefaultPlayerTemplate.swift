@@ -558,6 +558,9 @@ public final class DefaultPlayerTemplate {
         moderation.removeFromFeed = { [weak self] authors, commentIds in
             self?.activityFeed.removeChat(commentIds: commentIds, authors: authors)
         }
+        moderation.hasChatProvider = { [weak self] in
+            self?.activityFeed.history.contains { $0.kind == .chat } ?? false
+        }
         moderation.onMutation = { [weak self] in self?.notifyChange() }
     }
 
@@ -589,7 +592,11 @@ public final class DefaultPlayerTemplate {
     /// Fan the two view-models' internal `onMutation` hooks into the single
     /// host-facing `onChange`, always on the main thread.
     private func wireChangeNotification() {
-        activityFeed.onMutation = { [weak self] in self?.notifyChange() }
+        activityFeed.onMutation = { [weak self] in
+            self?.notifyChange()
+            // 第一次看到聊天室留言 → 提前條款（comment-moderation-adjustments-ios-template）。
+            self?.moderation.evaluateEntryPrompt()
+        }
         winClaim.onMutation = { [weak self] in self?.notifyChange() }
         activeEvent.onMutation = { [weak self] in self?.notifyChange() }
         errorState.onMutation = { [weak self] in self?.notifyChange() }
@@ -1722,7 +1729,8 @@ public final class DefaultPlayerTemplate {
         let lang = chatLanguageProvider()
         let row = Self.replayChatRow(for: comment, lang: lang)
         // sdk-comment-moderation-ios-template：本 session 已封鎖的作者不再被回放重建帶回來。
-        guard !moderation.isAuthorBlocked(comment.author) else { return }
+        guard !moderation.isAuthorBlocked(comment.author),
+              !moderation.isCommentReported(comment.id) else { return }
         let ident = DefaultModeration.identity(kind: comment.kind, id: comment.id, author: comment.author)
         activityFeed.appendChat(text: comment.composedText(lang: lang), name: comment.composedName(lang: lang),
                                 isHost: row.isHost, replyText: row.replyText, isAI: row.isAI,
@@ -1804,7 +1812,8 @@ public final class DefaultPlayerTemplate {
         case .comment:
             // 一般用戶 / 訪客留言 → chat row 帶暱稱（chat-nickname-display），isHost=false，不去重。
             // sdk-comment-moderation-ios-template：帶 commentId / author 供長按檢舉 / 封鎖；已封鎖作者直接略過。
-            guard !moderation.isAuthorBlocked(push.author) else { break }
+            guard !moderation.isAuthorBlocked(push.author),
+                  !moderation.isCommentReported(push.id) else { break }
             let ident = DefaultModeration.identity(kind: .comment, id: push.id, author: push.author)
             activityFeed.appendChat(text: text, name: name,
                                     commentId: ident.commentId, author: ident.author)
@@ -2027,7 +2036,7 @@ public final class DefaultPlayerTemplate {
             // 整批 backlog，也整批 skip，不在還原的快照上重複疊加。
             activityFeed.restore(cached.history)
             // 快取快照可能含之後才被封鎖的作者（sdk-comment-moderation-ios-template）。
-            removeBlockedAuthorsFromFeed()
+            removeModeratedFromFeed()
             seenPushIds = cached.seenPushIds
             hasIngestedBacklog = true
         } else {
@@ -2042,10 +2051,10 @@ public final class DefaultPlayerTemplate {
         }
     }
 
-    /// 還原快照後，把本 session 已封鎖作者的留言再清一次。
-    private func removeBlockedAuthorsFromFeed() {
+    /// 還原快照後，把本 session 已封鎖作者與已檢舉的留言再清一次。
+    private func removeModeratedFromFeed() {
         let blocked = Set(activityFeed.history.compactMap(\.author).filter { moderation.isAuthorBlocked($0) })
-        activityFeed.removeChat(commentIds: [], authors: blocked)
+        activityFeed.removeChat(commentIds: moderation.reportedIds, authors: blocked)
     }
 
     /// 有界（bounded）的「videoId → 上次離開時的 feed 快照」快取，讓 in-place 換片切回本 session

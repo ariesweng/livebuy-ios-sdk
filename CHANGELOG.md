@@ -5,6 +5,31 @@ All notable changes to the Livebuy iOS SDK will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.37.0] - 2026-12-17
+
+> **Minor（iOS＋Android 同發）。** 留言檢舉與封鎖調整：host 可自理條款同意、條款同意提前、檢舉成功立刻隱藏該則留言、長按選單末項改「封鎖名單」；
+> 動到 `LivebuySDK`（core）、`LivebuyUI`（view-model）、`LivebuyReferenceUI`（drop-in 像素）。
+> ⚠️ **view-model 公開型別 BREAKING（源碼層，小）**：`LBModerationPendingAction` 新增「進聊天室」值、`termsConsent` 的 `target` 可為空；只影響對這兩個型別做窮舉或直接讀取的 host。
+> 完整敘述見 [`docs/release-notes/v4.37.0.md`](../docs/release-notes/v4.37.0.md)。
+
+### Added
+
+- **`moderationTermsMode`（core）**：`Livebuy.configure(... moderationTermsMode:)`（兩個變體都有）與唯讀 `Livebuy.moderationTermsMode`（`LBModerationTermsMode`：`.sdkManaged` 預設／`.hostManaged`）。`.sdkManaged`／`SDK_MANAGED`：條款由 SDK 顯示與管理；`hostManaged`／`HOST_MANAGED`：SDK 不顯示條款對話框、不攔截檢舉／封鎖，視為已同意——
+  **同意由 host 負責**。只影響條款同意（入口仍只看 `sdkConfig.moderation.enabled`），純記憶體、**每次 `configure` 都要帶**，未帶回到預設。
+
+### Changed
+
+- ⚠️ **BREAKING（view-model 公開型別，源碼層，小）**：`LBModerationPendingAction` 新增 `.enterChat`，`LBModerationState.termsConsent` 的 `target` 改為 `LBModerationTarget?`（只有 `.enterChat` 時為 `nil`）；對這兩個型別做窮舉 `switch` 或直接讀 `target` 的 host 需調整。只用 drop-in 或只呼叫 `DefaultModeration` 動作方法的 host 不受影響；沒有公開 API 被移除或改名。
+- **條款同意提前（view-model，`LivebuyUI`）**：商家啟用 moderation、使用者尚未同意、本 session 尚未明確按「暫不同意」時，第一次看到聊天室留言即跳出條款（原本在第一次檢舉／封鎖才跳；該攔截保留為保險）。
+  `hostManaged` 不進條款流程。
+- **檢舉成功立刻隱藏（view-model）**：送出成功後立即從畫面移除被檢舉的那一則留言（直播與回放一致，仍顯示「已檢舉」提示）。
+- **長按選單最末入口文案（`LivebuyReferenceUI`）**：「封鎖名單與聯絡我們」改為「封鎖名單」（`moderation_action_blocklist` 五語系，與「⋯」更多選單同值）；聯絡信箱提示仍在封鎖名單畫面。
+- ⚠️ **drop-in 行為改變**：未同意條款的新使用者一進直播（`sdkManaged`、後端 `extensions.moderation.enabled` 為 1）即會看到條款框。
+
+### Fixed
+
+- （無）
+
 ## [4.36.0] - 2026-12-16
 
 > **Minor（iOS＋Android 同發）。** 新增留言檢舉與封鎖（App Store 1.2）、自己的留言不可長按、歡迎訊息 `greeting` 與 AI 回覆 `ai_name`；

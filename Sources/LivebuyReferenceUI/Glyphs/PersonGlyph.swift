@@ -8,7 +8,7 @@ import SwiftUI
 //   <circle cx="12" cy="8" r="3.4" />
 //   <path d="M5.2 19C5.2 14.4 8.4 12.8 12 12.8C15.6 12.8 18.8 14.4 18.8 19Z" />
 //
-// Cubic béziers only (no arc). Used by the moderation chat-action "封鎖名單與聯絡我們" row (18pt).
+// Cubic béziers only (no arc). Used by the moderation chat-action "封鎖名單" row (18pt).
 //
 // Pure presentation: only `size` / `color`. iOS-14-safe.
 

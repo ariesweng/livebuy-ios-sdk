@@ -6,7 +6,7 @@ import LivebuyUI
 // Spec: `reference-ui-rendering/spec.md`（留言檢舉與封鎖 — 長按選單）
 // Design: `design/templates/minimal/moderation.jsx` `LBChatActionSheet`：
 //   提示列（12pt textFaint）＋被長按留言預覽（bgSunken、圓角 10、13pt、單行省略、暱稱加粗）
-//   ＋ 三列（檢舉留言 / 封鎖 {name} / 封鎖名單與聯絡我們，padding 14×20、gap 12、15pt semibold、
+//   ＋ 三列（檢舉留言 / 封鎖 {name} / 封鎖名單，padding 14×20、gap 12、15pt semibold、
 //   每列底部 hairline）＋「取消」鈕（bgSunken、圓角 10、bold 15）。
 //
 // 只回內容（由 `ModerationOverlayView` 放進 `.lbBottomSheet`）。純呈現：動作皆 optional closure，

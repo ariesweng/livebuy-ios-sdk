@@ -39,6 +39,9 @@ public struct LBModerationTarget: Equatable {
 public enum LBModerationPendingAction: Equatable {
     case report
     case block
+    /// 提前條款（第一次看到聊天室留言時彈出，`termsConsent` 的 `target` 為 `nil`）：沒有待續動作，
+    /// 同意後直接回 `idle`、留在聊天室。
+    case enterChat
 }
 
 /// 封鎖名單畫面狀態。
@@ -50,11 +53,12 @@ public enum LBBlockListState: Equatable {
 }
 
 /// 檢舉 / 封鎖流程狀態機（`idle → chatAction → [termsConsent] → reportReason → submitting → idle`；
-/// `chatAction → [termsConsent] → submitting(block) → idle`；`blockList(...)`）。
+/// `chatAction → [termsConsent] → submitting(block) → idle`；`idle → termsConsent(nil, .enterChat) → idle`
+/// （提前條款）；`blockList(...)`）。`termsConsent` 的 `target` 只有 `.enterChat` 時為 `nil`。
 public enum LBModerationState: Equatable {
     case idle
     case chatAction(LBModerationTarget)
-    case termsConsent(LBModerationTarget, pending: LBModerationPendingAction)
+    case termsConsent(LBModerationTarget?, pending: LBModerationPendingAction)
     case reportReason(LBModerationTarget)
     case submitting(LBModerationTarget, action: LBModerationPendingAction)
     case blockList(LBBlockListState)
@@ -123,6 +127,8 @@ enum LBModerationEvent: Equatable {
     case chooseBlock
     case acceptTerms
     case declineTerms
+    /// 第一次看到聊天室留言：提前彈條款（是否該彈由 `shouldPromptTerms` 決定）。
+    case promptTermsOnEnter
     case beginReport
     case finish
     case cancel
@@ -142,12 +148,14 @@ extension DefaultModeration {
             return .chatAction(target)
         case (.idle, .openBlockList):
             return .blockList(.loading)
+        case (.idle, .promptTermsOnEnter):
+            return .termsConsent(nil, pending: .enterChat)
         case (.chatAction(let target), .chooseReport):
             return termsAccepted ? .reportReason(target) : .termsConsent(target, pending: .report)
         case (.chatAction(let target), .chooseBlock):
             return termsAccepted ? .submitting(target, action: .block) : .termsConsent(target, pending: .block)
         case (.termsConsent(let target, let pending), .acceptTerms):
-            return pending == .report ? .reportReason(target) : .submitting(target, action: .block)
+            return resumeAfterTerms(state, target: target, pending: pending)
         case (.reportReason(let target), .beginReport):
             return .submitting(target, action: .report)
         case (.submitting, .finish):
@@ -157,6 +165,39 @@ extension DefaultModeration {
         default:
             return reduceTail(state, event)
         }
+    }
+
+    /// PURE：條款同意後接續的狀態。`.enterChat` 回 `idle`（沒有待續動作）；`.report` / `.block` 缺 target
+    /// （不應發生）時維持原狀態。
+    private static func resumeAfterTerms(_ state: LBModerationState, target: LBModerationTarget?,
+                                         pending: LBModerationPendingAction) -> LBModerationState {
+        switch pending {
+        case .enterChat: return .idle
+        case .report: return target.map { .reportReason($0) } ?? state
+        case .block: return target.map { .submitting($0, action: .block) } ?? state
+        }
+    }
+
+    /// PURE：「已同意」的有效判定——host 自己處理條款（`.hostManaged`）視為已同意，否則看裝置紀錄。
+    /// 所有可能進入 `termsConsent` 的路徑都經它。
+    static func effectiveTermsAccepted(mode: LBModerationTermsMode, stored: Bool) -> Bool {
+        mode == .hostManaged || stored
+    }
+
+    /// PURE：是否該在「第一次看到聊天室留言」時提前彈條款。只有 `idle`（不打斷其他 sheet / 對話框）、
+    /// 商家啟用、尚未（有效）同意、本 session 未拒絕過、feed 已有聊天列時為 true。
+    static func shouldPromptTerms(enabled: Bool, termsAccepted: Bool, declinedThisSession: Bool,
+                                  hasChat: Bool, state: LBModerationState) -> Bool {
+        guard case .idle = state else { return false }
+        return enabled && !termsAccepted && !declinedThisSession && hasChat
+    }
+
+    /// PURE：這次狀態轉移是不是使用者對條款的「拒絕」——只有明確按「暫不同意」（`declineTerms`，含檢舉 /
+    /// 封鎖流程中的暫不同意）才算。同意、`cancel()` 關閉、換片 `reset()` 蓋掉都不算。
+    static func isTermsRefusal(from state: LBModerationState, event: LBModerationEvent,
+                               to next: LBModerationState) -> Bool {
+        guard case .termsConsent = state, next == .idle else { return false }
+        return event == .declineTerms
     }
 
     /// `reduce` 的後半（取消與封鎖名單），拆開維持單函式複雜度。
@@ -227,17 +268,28 @@ public final class DefaultModeration {
     /// 判斷某作者鍵是不是「自己的」。預設走 core `Livebuy.isOwnAuthorKey`（純記憶體記錄，見該方法說明）；
     /// 測試可注入以免依賴全域 core 狀態。
     private let isOwnAuthor: (String?) -> Bool
+    /// 條款模式（每次要決定時才讀，不快取：host 可能重呼 `configure`）。預設讀 core `Livebuy.moderationTermsMode`。
+    private let termsModeProvider: () -> LBModerationTermsMode
+    /// session = 本 `DefaultModeration` 實例的生命週期（隨 `DefaultPlayerTemplate` 建立 / 釋放）。
+    /// 使用者在本 session 內明確按過「暫不同意」→ 不再提前詢問；非持久化。
+    private var declinedTermsThisSession = false
+    /// feed 目前是否已有聊天列（由 template 接線）。
+    var hasChatProvider: () -> Bool = { false }
+    /// 本 session 已檢舉成功的留言 id，供新進（輪詢回聲 / 回放重建 / 還原快照）列過濾。
+    private var reportedCommentIds: Set<String> = []
     /// 本 session 已封鎖的作者鍵（blockId → authors），供換片還原快照 / 回放重建 / 即時 push 過濾。
     private var blockedAuthorsByBlockId: [String: Set<String>] = [:]
 
     init(service: ModerationService = LivebuyModerationService(),
          termsStore: ModerationTermsStore = UserDefaultsModerationTermsStore(),
          configProvider: @escaping () -> SDKConfig.Moderation? = { (try? Livebuy.sdkConfig())?.moderation },
-         isOwnAuthor: @escaping (String?) -> Bool = { Livebuy.isOwnAuthorKey($0) }) {
+         isOwnAuthor: @escaping (String?) -> Bool = { Livebuy.isOwnAuthorKey($0) },
+         termsModeProvider: @escaping () -> LBModerationTermsMode = { Livebuy.moderationTermsMode }) {
         self.service = service
         self.termsStore = termsStore
         self.configProvider = configProvider
         self.isOwnAuthor = isOwnAuthor
+        self.termsModeProvider = termsModeProvider
     }
 
     // MARK: Config-derived flags
@@ -250,7 +302,11 @@ public final class DefaultModeration {
     public var contactEmail: String? { Self.nonEmpty(configProvider()?.contactEmail) }
     public var termsUrl: String? { Self.nonEmpty(configProvider()?.termsUrl) }
     public var reportReasons: [SDKConfig.Moderation.ReportReason] { configProvider()?.reportReasons ?? [] }
-    public var hasAcceptedTerms: Bool { termsStore.isAccepted }
+    /// 有效同意：裝置已同意，或 host 自己處理條款（`.hostManaged`）。
+    public var hasAcceptedTerms: Bool { effectiveTermsAccepted }
+    private var effectiveTermsAccepted: Bool {
+        Self.effectiveTermsAccepted(mode: termsModeProvider(), stored: termsStore.isAccepted)
+    }
 
     private static func nonEmpty(_ s: String?) -> String? { (s ?? "").isEmpty ? nil : s }
 
@@ -276,6 +332,16 @@ public final class DefaultModeration {
         apply(.openActions(target))
     }
 
+    /// 第一次看到聊天室留言時由 template 呼叫（feed 變動、回到 `idle` 都會再判定）：商家啟用、尚未同意、
+    /// `sdkManaged`、本 session 未拒絕過時，進 `termsConsent(nil, .enterChat)`。非 `idle` 時不打斷。
+    func evaluateEntryPrompt() {
+        guard state == .idle, !declinedTermsThisSession, !effectiveTermsAccepted else { return }
+        guard Self.shouldPromptTerms(enabled: isModerationEnabled, termsAccepted: false,
+                                     declinedThisSession: false, hasChat: hasChatProvider(),
+                                     state: state) else { return }
+        apply(.promptTermsOnEnter)
+    }
+
     /// 選「檢舉」：首次需先條款同意，之後進理由畫面。
     public func chooseReport() {
         apply(.chooseReport)
@@ -287,7 +353,7 @@ public final class DefaultModeration {
         await runBlockIfSubmitting()
     }
 
-    /// 條款「同意」：寫入裝置紀錄並接續原動作（檢舉 → 理由畫面；封鎖 → 呼叫 core）。
+    /// 條款「同意」：寫入裝置紀錄並接續原動作（檢舉 → 理由畫面；封鎖 → 呼叫 core；提前條款 → 回 `idle`）。
     public func acceptTerms() async {
         guard case .termsConsent = state else { return }
         termsStore.markAccepted()
@@ -295,7 +361,7 @@ public final class DefaultModeration {
         await runBlockIfSubmitting()
     }
 
-    /// 條款「不同意」：取消原動作（不寫紀錄）。
+    /// 條款「不同意」：取消原動作（不寫紀錄）；本 session 內不再提前詢問。
     public func declineTerms() {
         apply(.declineTerms)
     }
@@ -307,6 +373,7 @@ public final class DefaultModeration {
         do {
             try await service.report(videoId: videoIdProvider(), commentId: target.commentId,
                                      reason: reason, note: Self.normalizedNote(note))
+            hideReportedComment(target.commentId)
             finish(.reported)
         } catch {
             finish(Self.outcome(forError: error))
@@ -322,6 +389,12 @@ public final class DefaultModeration {
         guard lastOutcome != nil else { return }
         lastOutcome = nil
         onMutation?()
+    }
+
+    /// 檢舉成功：記下 id 並從畫面移除該則（只動聊天列；冪等）。
+    private func hideReportedComment(_ commentId: String) {
+        reportedCommentIds.insert(commentId)
+        removeFromFeed([], [commentId])
     }
 
     private func runBlockIfSubmitting() async {
@@ -374,6 +447,15 @@ public final class DefaultModeration {
         return blockedAuthorsByBlockId.values.contains { $0.contains(author) }
     }
 
+    /// 留言是否已被本 session 檢舉成功（還原快照 / 回放重建 / 即時 push 用）。
+    func isCommentReported(_ commentId: String?) -> Bool {
+        guard let id = commentId else { return false }
+        return reportedCommentIds.contains(id)
+    }
+
+    /// 本 session 已檢舉的留言 id（還原快照後再清一次用）。
+    var reportedIds: Set<String> { reportedCommentIds }
+
     /// 換片 / 釋放：回到 `idle`（目標留言屬於上一支影片）。封鎖作者集合是使用者層級，**保留**。
     func reset() {
         guard state != .idle || lastOutcome != nil else { return }
@@ -385,10 +467,15 @@ public final class DefaultModeration {
     // MARK: Private
 
     private func apply(_ event: LBModerationEvent) {
-        let next = Self.reduce(state, event, termsAccepted: termsStore.isAccepted)
+        let next = Self.reduce(state, event, termsAccepted: effectiveTermsAccepted)
         guard next != state else { return }
+        if Self.isTermsRefusal(from: state, event: event, to: next) { declinedTermsThisSession = true }
+        // `cancel()` 關閉提前條款：只收起對話框，當次不重判（避免連彈），等下一次 feed 變動再判定。
+        var closedEntryPrompt = false
+        if case .termsConsent(_, .enterChat) = state, event == .cancel { closedEntryPrompt = true }
         state = next
         onMutation?()
+        if next == .idle, !closedEntryPrompt { evaluateEntryPrompt() }
     }
 
     /// 送出結束：只有仍在 `submitting`（沒被換片 reset 掉）才回報結果並回 idle。

@@ -150,7 +150,7 @@ extension ReferenceUIStrings {
         "moderation_action_title": "Pilih tindakan untuk komentar ini",
         "moderation_action_report": "Laporkan komentar",
         "moderation_action_block": "Blokir {name}",
-        "moderation_action_blocklist": "Daftar blokir & hubungi kami",
+        "moderation_action_blocklist": "Daftar blokir",
         "moderation_report_title": "Laporkan komentar",
         "moderation_report_note_placeholder": "Keterangan tambahan (opsional)",
         "moderation_report_submit": "Kirim laporan",

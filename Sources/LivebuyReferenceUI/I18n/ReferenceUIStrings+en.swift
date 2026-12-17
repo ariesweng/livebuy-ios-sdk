@@ -150,7 +150,7 @@ extension ReferenceUIStrings {
         "moderation_action_title": "Choose an action for this comment",
         "moderation_action_report": "Report comment",
         "moderation_action_block": "Block {name}",
-        "moderation_action_blocklist": "Blocked users & contact us",
+        "moderation_action_blocklist": "Blocked users",
         "moderation_report_title": "Report comment",
         "moderation_report_note_placeholder": "Additional details (optional)",
         "moderation_report_submit": "Submit report",

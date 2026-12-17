@@ -150,7 +150,7 @@ extension ReferenceUIStrings {
         "moderation_action_title": "选择对这则留言的操作",
         "moderation_action_report": "举报留言",
         "moderation_action_block": "屏蔽 {name}",
-        "moderation_action_blocklist": "屏蔽名单与联系我们",
+        "moderation_action_blocklist": "屏蔽名单",
         "moderation_report_title": "举报留言",
         "moderation_report_note_placeholder": "补充说明（选填）",
         "moderation_report_submit": "提交举报",
