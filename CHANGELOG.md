@@ -5,6 +5,29 @@ All notable changes to the Livebuy iOS SDK will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.39.0] - 2026-12-18
+
+> **Minor（iOS＋Android 同發）。** 直播懸浮入口自動套用後台 `floating_setting`、沒有直播時顯示影片、App 回前景自動重抓 `/sdk/config`、容忍 `/sdk/widget/live` 的 null 網址。
+> 動到 `LivebuySDK`（core）與 `LivebuyReferenceUI`（reference-ui）；view-model 沒有變更。**無公開型別／方法被移除或改名**；
+> 有一項小型源碼層變動與數項行為改變（見下，⚠️）。完整敘述見 [`docs/release-notes/v4.39.0.md`](../docs/release-notes/v4.39.0.md)。
+
+### Added
+
+- 直播懸浮入口（`LivebuyLiveEntry`）自動讀取 `/sdk/config` 的 `extensions.floating_setting`（`enable`／`position`／`timing`／`delay`）；優先序：host 明確填的值 > 後台設定 > 內建預設。`enable` 明確關閉時不輪詢、不渲染。冷啟動第一輪先等設定就緒（上限約 5 秒量級）。
+- 沒有直播時，浮窗可顯示後端選出的影片（有可播放網址即顯示）；LIVE 標籤只給 `type == 2` 且 `liveStatus == 1`；後台 `live`、`video` 皆關閉時不發請求。
+- core：App 回前景自動重抓 `/sdk/config`（限流 10 秒、失敗保留原值），事件 `SDK_CONFIG_REFRESHED`／`SDK_CONFIG_LOAD_FAILED` 新增 `source: "foreground"`；目前無 opt-out。
+
+### Changed
+
+- ⚠️ **預設落點可能由右下變左下**：後端在商家沒設定時補入 `left_bottom`；沒有明確填 `position` 的 host 以後台為準。要維持右下請明確填 `position`。
+- ⚠️ **`LivebuyLiveEntryConfig.delay` 型別由 `TimeInterval` 改為 `TimeInterval?`（預設 `nil`）**：設定該欄位的寫法不受影響；讀取並當非可空使用的程式需處理 `nil`（源碼層，小）。後台小數秒延遲保留小數。
+- ⚠️ **浮窗可能出現回放**；直播結束訊號只收直播浮窗。外部平台直播（`liveStatus == 3`）現在也會以非直播樣式出現；`type == 2` 但網址全空的直播現在會隱藏。
+- ⚠️ 回前景會多 1 次 `/sdk/config` 請求（只帶 `shop_id`，不帶歸因欄位或 `lang`）；設定換新後浮窗最多再等一輪（≤30 秒）才套用。
+
+### Fixed
+
+- `/sdk/widget/live` 的 `liveurl`／`playbackurl`／`cover` 為 `null` 或缺 key 時視為空字串，不再讓整筆解碼失敗。
+
 ## [4.38.0] - 2026-12-17
 
 > **Minor（iOS＋Android 同發）。** 條款同意改為「進入主播放時」跳出（取代 `4.37.0` 的「第一次看到聊天室留言」）；只動 `LivebuyUI`（view-model）的行為，

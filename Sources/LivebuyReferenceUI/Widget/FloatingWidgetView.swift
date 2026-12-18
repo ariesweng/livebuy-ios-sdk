@@ -49,9 +49,14 @@ import LivebuyUI
 // `CarouselCardView.isLive` keys on `liveStatus == 1`. We pass `video` STRAIGHT
 // THROUGH to the card (we never build a live-forced copy — `LBVideoItem` is immutable
 // and we must not mutate the host's model). The card therefore reads LIVE iff
-// `video.liveStatus == 1`; in practice the container only routes a genuine live stream
-// (`WidgetModel.liveVideo`) into this surface, so it reads LIVE. A non-live `liveVideo`
-// would render the VOD duration pill instead — an accepted approximation. The
+// `video.liveStatus == 1`. THIS surface still never copies or derives anything; the
+// callers decide what to pass. `WidgetModel.liveVideo` is a genuine live stream, so it
+// reads LIVE. `LivebuyLiveEntry` (rb-ios-live-entry-show-non-live-video) can also route
+// replay / latest / specified videos here, so ITS container passes a display-only copy
+// (`lbLiveEntryDisplayItem`) whose `liveStatus` is neutralised for any video that is not
+// live now (`type == 2 && liveStatus == 1`), keeping the LIVE tag off a replay; its tap /
+// close callbacks still receive the original video. A non-live video otherwise renders
+// the VOD duration pill — the card's existing treatment. The
 // kind-mapping is documented in `CarouselCardView.swift`; the floating surface honours
 // it (NO separate upcoming/replay handling).
 //

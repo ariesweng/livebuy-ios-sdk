@@ -30,6 +30,10 @@ import LivebuyUI
 // 落點完全由 host 的 `.overlay(alignment:)` + padding 決定，`config.position` / `config.inset`
 // 在該模式皆不適用。出現時機（`config.timing` / `config.delay`）兩種模式都適用。
 //
+// 自動套用後台設定（rb-ios-live-entry-auto-apply-floating-setting）：host 不必讀 `sdkConfig` 注入——
+// 容器自己讀後台 `floating_setting`；`config.position` / `timing` / `delay` 只在 host 想**覆寫**時填。
+// 優先序 host > 後台 > 內建 fallback。後台 `enable` 為明確的 0 時容器不輪詢、不渲染。
+//
 // 與 `LivebuyWidget(mode: .floating)` 的差異（避免混淆）：
 //   • `LivebuyWidget(mode: .floating)` ＝「指定**單一 videoId** 的迷你播放器浮窗」。
 //   • `LivebuyLiveEntry` ＝「**自動偵測全店現正直播**的入口卡」——host 不指定 video，
@@ -49,6 +53,47 @@ func lbLiveEntryGate(_ video: LBVideoItem?) -> LBVideoItem? {
     video?.liveStatus == 1 ? video : nil
 }
 
+/// 浮窗專用 gate（rb-ios-live-entry-show-non-live-video）：後端（宣稱）已依 floating_setting
+/// 選片完畢，`/sdk/widget/live` 回的 `video` 可能是直播，也可能是最新影片／指定影片（回放、預告、
+/// 已結束的直播）。SDK **不**判斷該顯示哪支，只要求「有可播放網址」——`nil` 或
+/// 網址全空 → nil（視同無影片，不是錯誤）。**不要求 `liveStatus == 1`**。
+/// 與上面的 `lbLiveEntryGate` 刻意分開：播放器內的 live-now 小藥丸（`LiveNowPollController`）
+/// 仍用原 gate、維持只認直播。純函式。
+func lbLiveEntryFloatingGate(_ video: LBVideoItem?) -> LBVideoItem? {
+    guard let video = video, lbLiveEntryHasPlayableURL(video) else { return nil }
+    return video
+}
+
+/// 「可播放」＝`liveurl`、`playbackurl` 至少一個去頭尾空白後非空。core 沒有另外暴露 `link`
+/// 欄位；後端（宣稱）type=1 回放時 `liveurl` 以 `link` 為準，所以這兩欄已涵蓋。純函式。
+func lbLiveEntryHasPlayableURL(_ video: LBVideoItem) -> Bool {
+    [video.liveurl, video.playbackurl].contains {
+        !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+}
+
+/// 「直播中」的唯一判準：`type == 2 && liveStatus == 1`。其餘（`type == 1`、`type == 2` 但
+/// `liveStatus` 為 0 / 2 / 3 / 其他）一律是非直播影片——不顯示 LIVE 標籤、不受「直播結束」訊號影響。
+/// `type` / `liveStatus` 是 core 的原樣 Int（未知值不會誤判為直播）。純函式。
+func lbLiveEntryIsLiveNow(_ video: LBVideoItem?) -> Bool {
+    guard let video = video else { return false }
+    return video.type == 2 && video.liveStatus == 1
+}
+
+/// 浮窗卡的**顯示用**影片：非直播卻帶 `liveStatus == 1`（例如 `type == 1` 的回放，後端不保證其
+/// `live_status`）會讓共用的 `CarouselCardView` 誤畫 LIVE 標籤，這裡改成回放狀態（`3`）再交給
+/// 像素層；其餘欄位原樣。直播、以及 `liveStatus != 1` 的影片原物件回傳。點擊 / 關閉回呼仍用原物件。純函式。
+func lbLiveEntryDisplayItem(_ video: LBVideoItem) -> LBVideoItem {
+    guard video.liveStatus == 1, !lbLiveEntryIsLiveNow(video) else { return video }
+    return LBVideoItem(
+        id: video.id, type: video.type, title: video.title, sessionName: video.sessionName,
+        cover: video.cover, preview: video.preview, duration: video.duration,
+        publishAt: video.publishAt, watchNum: video.watchNum, pvNum: video.pvNum,
+        liveStatus: 3, pin: video.pin, showPvNum: video.showPvNum,
+        liveurl: video.liveurl, playbackurl: video.playbackurl, previewTime: video.previewTime,
+        showStock: video.showStock, goods: video.goods)
+}
+
 /// 換場重置判定：新一場（`newId` 與目前 `currentId` 不同，含 nil → id）即回 true，讓
 /// 容器把使用者的 `dismissed` 重置（關掉一場直播不會連帶隱藏下一場）。純函式。
 func lbLiveEntryShouldResetDismiss(currentId: String?, newId: String?) -> Bool {
@@ -57,11 +102,14 @@ func lbLiveEntryShouldResetDismiss(currentId: String?, newId: String?) -> Bool {
 
 // MARK: - 浮動入口的落點 / 時機（rb-ios-floating-entry-position-timing）
 //
-// 來源是 `POST /sdk/config` 回應的 `data.extensions.floating_setting`（扁平八欄）裡與像素相關的
-// master 四欄。`extensions` 是 **opaque raw bag**，`sdk-config` capability 明文規定 SDK 不解讀其
-// 語意——所以這些值一律由 **host** 讀出後注入 `LivebuyLiveEntryConfig`，容器自己**不碰**
-// `sdkConfig.extensions`。四欄裡的 `enable`（要不要掛載本容器）同樣是 host 的決定，本層不處理；
-// app scope 的 `live` / `video` / `video_source` / `video_id` 是選片邏輯、不影響像素，不在此範圍。
+// 來源是 `POST /sdk/config` 回應的 `data.extensions.floating_setting`（扁平八欄）。
+// `extensions` 是 **opaque raw bag**，core 不解讀其語意（`sdk-config` capability，契約不變）；
+// 自 rb-ios-live-entry-auto-apply-floating-setting 起，**容器（reference-ui）自己**經注入的
+// `LBSdkReadiness` 讀 `sdkConfig.extensions["floating_setting"]`，host 不必再讀出後注入。
+// 優先序：host 明確填的 `LivebuyLiveEntryConfig` 值 > 後台 `floating_setting` > 本層內建 fallback
+// （右下 / immediate / 3 秒）。master 四欄裡的 `enable` 也由容器處理（明確的 `0` / `"0"` / `false`
+// 才算關閉：不輪詢、不渲染）；app scope 的 `live` / `video` / `video_source` / `video_id` 是選片
+// 邏輯、不影響像素，仍不在此範圍。解析集中在純函式 `lbResolveFloatingEntrySetting`。
 
 /// 浮動入口的靜止落點。raw value 就是 wire 上的字串，方便 host 想自己判斷時對照。
 public enum LBFloatingEntryPosition: String {
@@ -122,6 +170,95 @@ func lbLiveEntryInitialAppeared(timing raw: String?) -> Bool {
     LBFloatingEntryTiming.normalized(raw) == .immediate
 }
 
+/// 入口是否要渲染：出現閘開、後台 `enable` 未關、未被使用者關閉、有直播，四者皆成立。純函式，
+/// `content` 與單測共用。
+func lbLiveEntryShouldRender(appeared: Bool, enabled: Bool, dismissed: Bool, hasLive: Bool) -> Bool {
+    appeared && enabled && !dismissed && hasLive
+}
+
+/// 自動套用後的初值：以**建構當下**可讀到的 `sdkConfig`（host > 後台 > fallback）解析 timing 再交給
+/// 上面的單一閘。`sdkConfig` 已就緒且後台為 `delay`、host 沒填 → `false`；尚未就緒 → 無後台值 →
+/// `true`（避免入口閃現前被誤隱藏），就緒後由 `scheduleAppearance` 在「入口尚未可顯示→可顯示」時
+/// 套用延遲；**已現身的不收回**（design D2）。
+func lbLiveEntryInitialAppeared(config: LivebuyLiveEntryConfig, readiness: LBSdkReadiness) -> Bool {
+    let setting = lbResolveFloatingEntrySetting(
+        hostPosition: config.position, hostTiming: config.timing, hostDelay: config.delay,
+        extensions: readiness.sdkConfig()?.extensions)
+    return lbLiveEntryInitialAppeared(timing: setting.timing.rawValue)
+}
+
+// MARK: - 後台 floating_setting 自動套用（rb-ios-live-entry-auto-apply-floating-setting）
+
+/// 本層內建的 delay fallback（秒）。只在 host 沒填、後台也沒有可用數值時使用。
+let lbFloatingEntryFallbackDelay: TimeInterval = 3
+
+/// 一次解析完成的浮動入口設定（host > 後台 > fallback 之後的最終值）。
+struct LBFloatingEntrySetting: Equatable {
+    var position: LBFloatingEntryPosition
+    var timing: LBFloatingEntryTiming
+    /// 未經 `lbLiveEntryAppearDelay` 收斂的秒數（可能為負 / 非有限，由排程點收斂）。
+    var delay: TimeInterval
+    /// 入口是否啟用：後台 `enable` 未關，且不是 `live` 與 `video` 兩者都關
+    /// （缺值 / 畸形一律視為開啟；見 `lbFloatingSettingEntryActive`）。
+    var enabled: Bool
+}
+
+/// `extensions["floating_setting"]` 取出物件；非物件（null / 字串 / 缺值）→ nil。純函式。
+func lbFloatingSettingDict(_ extensions: [String: AnyEquatable]?) -> [String: Any]? {
+    guard let raw = extensions?["floating_setting"]?.value else { return nil }
+    // 先試 `[String: AnyEquatable]`：它也能 `as? [String: Any]`，但會留下未解包的 wrapper。
+    if let dict = raw as? [String: AnyEquatable] { return dict.mapValues { $0.value } }
+    if let dict = raw as? [String: Any] { return dict }
+    return nil
+}
+
+/// `enable` 判定：只有**明確的** `0` / `"0"` / `false` 算關閉，其餘（nil / null / 非預期型別 /
+/// `1` / `true` / `"abc"`）一律開啟。純函式。
+func lbFloatingSettingEnabled(_ raw: Any?) -> Bool {
+    if let text = raw as? String { return text != "0" }
+    if let number = raw as? NSNumber { return number.doubleValue != 0 }
+    return true
+}
+
+/// `delay` wire 值（Int；容忍 Double / 數字字串）→ 秒；不可解析 → nil。純函式。
+func lbFloatingSettingDelay(_ raw: Any?) -> TimeInterval? {
+    if let text = raw as? String { return Double(text) }
+    if let number = raw as? NSNumber { return number.doubleValue }
+    return nil
+}
+
+/// 入口是否「值得去問後端／值得渲染」（controller 用來決定要不要輪詢）。純函式。
+/// 關閉條件只有兩種：`enable` 明確關閉，或 `live` 與 `video` **兩者都**明確關閉。只有其中一個
+/// 關閉**不**算（後端仍可能回最新／指定影片或直播）。這只是省請求，**不是**選片：SDK 不用
+/// `live` / `video` 決定顯示哪支影片，那是後端的事。每個欄位沿用同一套正規化（缺值／null／
+/// 非預期型別一律當開）。
+func lbFloatingEntryEnabled(extensions: [String: AnyEquatable]?) -> Bool {
+    lbFloatingSettingEntryActive(lbFloatingSettingDict(extensions))
+}
+
+/// 已取出的 `floating_setting` 物件 → 入口是否啟用（見 `lbFloatingEntryEnabled`）。純函式。
+func lbFloatingSettingEntryActive(_ wire: [String: Any]?) -> Bool {
+    guard lbFloatingSettingEnabled(wire?["enable"]) else { return false }
+    let liveOff = !lbFloatingSettingEnabled(wire?["live"])
+    let videoOff = !lbFloatingSettingEnabled(wire?["video"])
+    return !(liveOff && videoOff)
+}
+
+/// 唯一一處合併三個來源的地方：host 明確填的值（非 nil）> 後台 `floating_setting` > 內建 fallback。
+/// position / timing 的白名單比對一律交給 `LBFloatingEntry*.normalized(_:)`（嚴格相等、不 trim、
+/// 不 case-fold）；wire 值型別不對（非字串 / 非數字）視同缺值。純函式。
+func lbResolveFloatingEntrySetting(
+    hostPosition: String?, hostTiming: String?, hostDelay: TimeInterval?,
+    extensions: [String: AnyEquatable]?
+) -> LBFloatingEntrySetting {
+    let wire = lbFloatingSettingDict(extensions)
+    return LBFloatingEntrySetting(
+        position: .normalized(hostPosition ?? (wire?["position"] as? String)),
+        timing: .normalized(hostTiming ?? (wire?["timing"] as? String)),
+        delay: hostDelay ?? lbFloatingSettingDelay(wire?["delay"]) ?? lbFloatingEntryFallbackDelay,
+        enabled: lbFloatingSettingEntryActive(wire))
+}
+
 /// 把拖曳後的 offset clamp 在容器邊界內——與 reference-ui `LivebuyPlayerPresenter`
 /// 的 `clampFloatingOffset` 同語義。`offset` 的語意是「自**靜止角落**的螢幕座標位移」，故可位移
 /// 的方向由 `position` 決定：錨右下時只能離開右邊（往左，x ≤ 0）、錨左下時只能離開左邊
@@ -161,8 +298,8 @@ extension Notification.Name {
 
 // MARK: - Controller（生命週期：輪詢 / gate / dismissed / live-end，對稱 LivebuyWidgetController）
 
-/// 擁有「現正直播」入口的生命週期：輪詢 `Livebuy.fetchLatestLive` → 經 `lbLiveEntryGate`
-/// 只認 `liveStatus == 1` → 換場重置 `dismissed` → 監聽 `.lbLiveEnded` 即時隱藏。所有副作用
+/// 擁有浮窗入口的生命週期：輪詢 `Livebuy.fetchLatestLive` → 經 `lbLiveEntryFloatingGate`
+/// （有可播放網址即放行，直播或影片皆可；rb-ios-live-entry-show-non-live-video）→ 換片重置 `dismissed` → 監聽 `.lbLiveEnded` 即時隱藏。所有副作用
 /// （輪詢 Task、通知訂閱、dismissed 狀態）收在這裡，view 透過 `@Published` 綁定（對稱
 /// `LivebuyWidgetController`）。`fetch` 由 ctor 注入（internal-testability：副作用注入），
 /// 預設綁 `Livebuy.fetchLatestLive(id:)`，單測可換 `Fake*`。
@@ -178,6 +315,11 @@ final class LivebuyLiveEntryController: ObservableObject {
     /// `@Published`（rb-ios-container-configure-wait-extend）：在 `configure()` 完成前掛載時先用
     /// minimal palette，待 `Livebuy.sdkConfig()` 可讀後依共用排程重新解析。
     @Published private(set) var theme: ReferenceUITheme
+    /// 目前讀到的 `sdkConfig.extensions`（nil＝尚未取得 `SDKConfig`）。後台 `floating_setting`
+    /// 的來源；`@Published` 讓 view 在後台設定晚到 / 被刷新時重新解析。更新點：init、config-ready 回呼、
+    /// 輪詢每輪結束後、`pollRound()` 開頭與 `apply` 之前（`reloadBackendSetting`；後兩處確保冷啟動
+    /// 時後台設定與直播資料同時到達也不用舊設定）。
+    @Published private(set) var sdkExtensions: [String: AnyEquatable]?
 
     private let shopId: String
     private let pollInterval: TimeInterval
@@ -199,6 +341,8 @@ final class LivebuyLiveEntryController: ObservableObject {
     /// ios-live-now-poll-fetch-cache：只有本 instance 的第一輪輪詢才會讀 `cache`；之後每一輪皆
     /// 無條件真實 fetch。不在 `pollLoop` 的 `catch` 分支設定，讓快重試那一輪仍有機會查快取。
     private var hasAppliedFirstRound = false
+    /// 第一輪「等 config」只做一次（rb-ios-live-entry-first-round-await-config）。
+    private var hasAwaitedConfig = false
 
     /// SDK readiness side effects（正式環境＝真實 SDK 全域狀態＋`Task.sleep`）。
     private let readiness: LBSdkReadiness
@@ -206,6 +350,9 @@ final class LivebuyLiveEntryController: ObservableObject {
     private var themeResolved: Bool
     /// 等待 config-ready 的 Task（`start()` 起、deinit 取消）。
     private var themeTask: Task<Void, Never>?
+
+    /// 後台 `enable` 是否開啟（缺值 / 畸形 / 尚未取得 config 皆視為開啟）。關閉時不打 `/sdk/widget/live`。
+    var floatingEnabled: Bool { lbFloatingEntryEnabled(extensions: sdkExtensions) }
 
     init(shopId: String,
          pollInterval: TimeInterval = 30,
@@ -220,6 +367,7 @@ final class LivebuyLiveEntryController: ObservableObject {
         let initialConfig = readiness.sdkConfig()
         self.theme = lbContainerTheme(for: initialConfig)
         self.themeResolved = initialConfig != nil
+        self.sdkExtensions = initialConfig?.extensions
         observeLiveEnd()
     }
 
@@ -242,10 +390,25 @@ final class LivebuyLiveEntryController: ObservableObject {
             guard let self = self else { return }
             self.themeResolved = true
             if self.theme != theme { self.theme = theme }
+            // config 晚到：重新讀後台設定（init 時讀不到 config 代表 `enable` 視為開啟，所以這裡只可能
+            // 由開變關：立刻清空 `live`，輪詢下一輪起不再 fetch）。
+            self.reloadBackendSetting()
         }
     }
 
+    /// 重新讀 `readiness.sdkConfig()?.extensions`。讀不到（尚未 configure）→ 保留現值；值變了才發佈。
+    /// 若讀完後台為關閉，立刻清空 `live`（收起入口）。由關變開不需特別叫醒：輪詢每輪結束後都會
+    /// 重讀，關閉期間輪詢 Task 仍在跑（只是不 fetch），下一輪即恢復。main thread 呼叫。
+    private func reloadBackendSetting() {
+        guard let config = readiness.sdkConfig() else { return }
+        if config.extensions != sdkExtensions { sdkExtensions = config.extensions }
+        if !floatingEnabled, live != nil { live = nil }
+    }
+
     #if DEBUG
+    /// Test-only：只跑一輪 `pollRound()`（不起主題等待 Task、不 sleep），讓測試精準控制 config 就緒時機。
+    func pollRoundForTesting() async -> TimeInterval { await pollRound() }
+
     /// Test-only：等待中的主題解析 Task，供測試 await 完成。
     var themeResolutionTaskForTesting: Task<Void, Never>? { themeTask }
     #endif
@@ -266,21 +429,59 @@ final class LivebuyLiveEntryController: ObservableObject {
     /// 仍有機會查快取。
     private func pollLoop() async {
         while !Task.isCancelled {
-            do {
-                let video: LBVideoItem?
-                if !hasAppliedFirstRound, case .hit(let cached) = cache.cached(shopId: shopId) {
-                    video = cached
-                } else {
-                    video = try await fetch(shopId)
-                    cache.record(shopId: shopId, video: video)
-                }
-                hasAppliedFirstRound = true
-                let gated = lbLiveEntryGate(video)
-                await MainActor.run { self.apply(gated) }
-                try? await Task.sleep(nanoseconds: UInt64(pollInterval * 1_000_000_000))
-            } catch {
-                try? await Task.sleep(nanoseconds: 3_000_000_000)   // 3s 快重試（pre-configure / 網路）
+            let wait = await pollRound()
+            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+            guard !Task.isCancelled else { break }
+            await MainActor.run { self.reloadBackendSetting() }   // 後台設定被刷新時跟上
+        }
+    }
+
+    @MainActor
+    private func awaitConfigForFirstRound() async {
+        _ = await lbAwaitSdkConfigCapped(capMs: lbLiveEntryFirstRoundConfigWaitCapMs,
+                                         isReady: { self.readiness.sdkConfig() != nil },
+                                         sleep: readiness.sleep)
+    }
+
+    /// 一輪：後台 `enable` 關閉 → 完全不 fetch（也不碰快取），只回下一輪的等待秒數；否則照舊 fetch /
+    /// gate / apply。成功回 `pollInterval`，失敗回 3 秒快重試。
+    private func pollRound() async -> TimeInterval {
+        // 決策點前同步重讀一次（冷啟動 config 晚到：避免用 init 時的舊設定判斷 enable）。
+        let (initialEnabled, configReady) = await MainActor.run { () -> (Bool, Bool) in
+            self.reloadBackendSetting()
+            return (self.floatingEnabled, self.readiness.sdkConfig() != nil)
+        }
+        // 冷啟動第一輪：config 尚未就緒就先等（上限見 `lbLiveEntryFirstRoundConfigWaitCapMs`）；
+        // 已就緒時不多一次 sleep / await。放棄（逾時）則照舊走預設。只等一次，不拖慢快重試。
+        var enabled = initialEnabled
+        if !configReady, !hasAwaitedConfig {
+            hasAwaitedConfig = true
+            await awaitConfigForFirstRound()
+            guard !Task.isCancelled else { return pollInterval }
+            enabled = await MainActor.run { () -> Bool in
+                self.reloadBackendSetting()
+                return self.floatingEnabled
             }
+        }
+        guard enabled else { return pollInterval }
+        do {
+            let video: LBVideoItem?
+            if !hasAppliedFirstRound, case .hit(let cached) = cache.cached(shopId: shopId) {
+                video = cached
+            } else {
+                video = try await fetch(shopId)
+                cache.record(shopId: shopId, video: video)
+            }
+            hasAppliedFirstRound = true
+            let gated = lbLiveEntryFloatingGate(video)
+            await MainActor.run {
+                // apply 讓入口變可顯示的瞬間，view 要讀到的就必須是最新後台設定（出現時機、落點）。
+                self.reloadBackendSetting()
+                self.apply(self.floatingEnabled ? gated : nil)
+            }
+            return pollInterval
+        } catch {
+            return 3   // 3s 快重試（pre-configure / 網路）
         }
     }
 
@@ -298,7 +499,8 @@ final class LivebuyLiveEntryController: ObservableObject {
     /// 起算，讓入口卡維持隱藏；換成不同 `id` 的直播則正常以 `false` 起算（既有換場行為不變）。
     func apply(_ gated: LBVideoItem?) {
         var next = gated
-        if let id = next?.id, endedLiveIds.contains(id) { next = nil }   // 已結束 → 不再浮出
+        // 已被標記結束的**直播**不再浮出（擋過時 fetch）；同一支之後以非直播影片（回放）回來則照常顯示。
+        if let item = next, endedLiveIds.contains(item.id), lbLiveEntryIsLiveNow(item) { next = nil }
         if lbLiveEntryShouldResetDismiss(currentId: lastLiveId, newId: next?.id) {
             dismissed = lbLiveEntryInitialDismissedForId(
                 newId: next?.id, lastDismissedId: LivebuyLiveEntryDismissMemory.shared.lastDismissedId)
@@ -320,11 +522,11 @@ final class LivebuyLiveEntryController: ObservableObject {
         }
     }
 
-    /// 收到 `.lbLiveEnded`：若目前正顯示的是一場現正直播（`liveStatus == 1`），立即清空
+    /// 收到 `.lbLiveEnded`：若目前正顯示的是一場現正直播（`type == 2 && liveStatus == 1`），立即清空
     /// `live`（即時隱藏，不等下一輪輪詢），並記住其 id 以免過時 fetch 把它重新浮出。
     /// 非直播時不動作（與這場 live-end 無關）。
     func handleLiveEnded() {
-        guard live?.liveStatus == 1 else { return }
+        guard lbLiveEntryIsLiveNow(live) else { return }   // 只對直播有意義；回放浮窗不收
         if let id = live?.id { endedLiveIds.insert(id) }
         live = nil
         lastLiveId = nil
@@ -393,26 +595,26 @@ public struct LivebuyLiveEntryConfig {
     /// 不可拖曳模式不適用（該模式由 host 自行以 `.overlay(alignment:)` + padding 定位）。
     public var inset: CGSize = CGSize(width: 12, height: 24)
 
-    // MARK: floating_setting（host 注入的 raw wire 值；容器不自行讀 sdkConfig.extensions）
+    // MARK: floating_setting（host 明確覆寫；沒填則容器自動套用後台 sdkConfig.extensions 的值）
 
-    /// 初始落點的 **raw** wire 值——host 從 `sdkConfig.extensions["floating_setting"]` 的
-    /// `position` 取出後原樣指派（iOS 的 `extensions` 值型別是 `AnyEquatable`，需先解一層
-    /// `.value`，見 `sdk-config` capability）。DEFAULT `nil` → 經
-    /// `LBFloatingEntryPosition.normalized(_:)` 落回 `.rightBottom`，即 iOS 既有落點，
-    /// **既有 host 呼叫端零改動、行為不變**。收 raw `String?`（而非 enum）是刻意的：值從 opaque
-    /// bag 撈出來本來就是字串，正規化 / fallback 由本層獨佔，四端邊界才會一致。
+    /// 初始落點的 **raw** wire 值。host 明確填了就以它為準；DEFAULT `nil` → 用後台
+    /// `floating_setting.position`（容器自己讀 `sdkConfig.extensions`），後台也沒有 → 內建
+    /// `.rightBottom`。一律經 `LBFloatingEntryPosition.normalized(_:)`（嚴格相等）。注意：後台沒設時
+    /// 後端會補 `left_bottom`，所以**未注入的 host 落點會跟後台一致（可能由右下變左下）**，這是刻意的。
     /// **僅可拖曳模式適用**——`draggable == false` 時容器不定位，落點屬 host。
     public var position: String?
 
-    /// 出現時機的 **raw** wire 值（同上來源的 `timing`）。DEFAULT `nil` → 落回 `.immediate`，
-    /// 即 iOS 既有時機（偵測到直播就畫、無等待無動畫）。**兩種 `draggable` 模式皆適用**：
+    /// 出現時機的 **raw** wire 值（同上優先序）。DEFAULT `nil` → 用後台 `floating_setting.timing`，
+    /// 後台也沒有 → `.immediate`（偵測到直播就畫、無等待無動畫）。**兩種 `draggable` 模式皆適用**：
     /// 它決定入口「存不存在」而非「畫在哪」，不影響 host 的版面。
     public var timing: String?
 
-    /// `timing` 正規化為 `.delay` 時的等待秒數（同上來源的 `delay`，wire 是 Int 秒）。
-    /// DEFAULT `3`（對齊後端該欄位預設）。負值 / 非有限值由 `lbLiveEntryAppearDelay` 收斂為 `0`。
-    /// `.immediate` 時本欄位完全無作用。
-    public var delay: TimeInterval = 3
+    /// `timing` 正規化為 `.delay` 時的等待秒數（wire 是 Int 秒）。DEFAULT `nil` → 用後台
+    /// `floating_setting.delay`，後台也沒有 → 內建 `3`。負值 / 非有限值由 `lbLiveEntryAppearDelay`
+    /// 收斂為 `0`。`.immediate` 時本欄位完全無作用。自 rb-ios-live-entry-auto-apply-floating-setting
+    /// 起由 `TimeInterval` 改為可空（為了分辨 host 有沒有填）；既有把 `TimeInterval` 指派進來的寫法
+    /// 源碼相容，只有「讀取 `config.delay` 當非可空」的碼需要調整。
+    public var delay: TimeInterval?
 
     public init() {}
 }
@@ -489,7 +691,7 @@ public struct LivebuyLiveEntry: View {
     public init(shopId: String, config: LivebuyLiveEntryConfig = LivebuyLiveEntryConfig()) {
         _controller = StateObject(wrappedValue: LivebuyLiveEntryController(
             shopId: shopId, pollInterval: config.pollInterval))
-        _appeared = State(initialValue: lbLiveEntryInitialAppeared(timing: config.timing))
+        _appeared = State(initialValue: lbLiveEntryInitialAppeared(config: config, readiness: .live))
         self.config = config
     }
 
@@ -506,10 +708,12 @@ public struct LivebuyLiveEntry: View {
     init(shopId: String,
          config: LivebuyLiveEntryConfig = LivebuyLiveEntryConfig(),
          cacheForTesting: LiveNowFetchCache = .shared,
+         readinessForTesting: LBSdkReadiness = .live,
          fetchForTesting: @escaping (String) async throws -> LBVideoItem?) {
         _controller = StateObject(wrappedValue: LivebuyLiveEntryController(
-            shopId: shopId, pollInterval: config.pollInterval, cache: cacheForTesting, fetch: fetchForTesting))
-        _appeared = State(initialValue: lbLiveEntryInitialAppeared(timing: config.timing))
+            shopId: shopId, pollInterval: config.pollInterval, cache: cacheForTesting,
+            readiness: readinessForTesting, fetch: fetchForTesting))
+        _appeared = State(initialValue: lbLiveEntryInitialAppeared(config: config, readiness: readinessForTesting))
         self.config = config
     }
 
@@ -553,7 +757,9 @@ public struct LivebuyLiveEntry: View {
     /// （rb-ios-live-entry-close-grace-period，見 `scheduleAppearance` 的 doc）。
     @ViewBuilder
     private var content: some View {
-        if appeared, !controller.dismissed, let live = controller.live {
+        if lbLiveEntryShouldRender(appeared: appeared, enabled: resolvedSetting.enabled,
+                                   dismissed: controller.dismissed, hasLive: controller.live != nil),
+           let live = controller.live {
             entryWithEntrance(live)
         } else {
             EmptyView()
@@ -565,7 +771,7 @@ public struct LivebuyLiveEntry: View {
     /// 這裡要的是「與本 change 之前逐位元相同」）。
     @ViewBuilder
     private func entryWithEntrance(_ live: LBVideoItem) -> some View {
-        if resolvedTiming == .delay {
+        if resolvedSetting.timing == .delay {
             entry(live).transition(Self.entranceTransition(for: resolvedPosition))
         } else {
             entry(live)
@@ -601,10 +807,14 @@ public struct LivebuyLiveEntry: View {
 
     // MARK: - 落點 / 時機解析（唯一呼叫 normalized(_:) 的地方）
 
-    /// raw `config.position` → 落點。view body 內 MUST NOT 再出現任何 raw 字串比較。
-    private var resolvedPosition: LBFloatingEntryPosition { .normalized(config.position) }
-    /// raw `config.timing` → 時機。
-    private var resolvedTiming: LBFloatingEntryTiming { .normalized(config.timing) }
+    /// host config > 後台 `floating_setting` > fallback 的最終設定（純函式 `lbResolveFloatingEntrySetting`）。
+    /// view body 內 MUST NOT 再出現任何 raw 字串比較。
+    private var resolvedSetting: LBFloatingEntrySetting {
+        lbResolveFloatingEntrySetting(
+            hostPosition: config.position, hostTiming: config.timing, hostDelay: config.delay,
+            extensions: controller.sdkExtensions)
+    }
+    private var resolvedPosition: LBFloatingEntryPosition { resolvedSetting.position }
     /// 靜止角落（可拖曳模式）。
     private var restingAlignment: Alignment {
         resolvedPosition == .leftBottom ? .bottomLeading : .bottomTrailing
@@ -614,7 +824,9 @@ public struct LivebuyLiveEntry: View {
         resolvedPosition == .leftBottom ? .leading : .trailing
     }
     /// 入口目前「有東西可顯示」——延遲倒數的起算條件（與 `content` 的另外兩個條件同源）。
-    private var hasEligibleEntry: Bool { !controller.dismissed && controller.live != nil }
+    private var hasEligibleEntry: Bool {
+        resolvedSetting.enabled && !controller.dismissed && controller.live != nil
+    }
 
     // MARK: - 延遲出現排程
 
@@ -645,7 +857,8 @@ public struct LivebuyLiveEntry: View {
             appeared = false
             return
         }
-        let existingConfiguredDelay = lbLiveEntryAppearDelay(timing: resolvedTiming, delay: config.delay)
+        let setting = resolvedSetting
+        let existingConfiguredDelay = lbLiveEntryAppearDelay(timing: setting.timing, delay: setting.delay)
         let closeGraceRemaining = LivebuyLiveEntryCloseGate.shared.closeGraceRemaining()
         let actualDelay = lbLiveEntryActualAppearDelay(
             configuredDelay: existingConfiguredDelay, closeGraceRemaining: closeGraceRemaining)
@@ -697,13 +910,14 @@ public struct LivebuyLiveEntry: View {
     /// hook——本方法仍是正式產品程式碼，只是把它的可視範圍從 `private` 放寬到預設的
     /// module-internal（非 `public`，host app 仍看不到）。
     func card(_ live: LBVideoItem) -> some View {
-        FloatingWidgetView(
-            video: live,
+        let tap = externalLiveAwareTap(effectiveOnTap)
+        return FloatingWidgetView(
+            video: lbLiveEntryDisplayItem(live),
             theme: controller.theme,
             width: config.width,
             live: true,
             showViewerCount: false,
-            onTap: externalLiveAwareTap(effectiveOnTap),
+            onTap: { _ in tap(live) },   // 回呼一律帶原物件（顯示用副本只給像素層）
             onClose: {
                 config.onClose?()
                 controller.dismiss()

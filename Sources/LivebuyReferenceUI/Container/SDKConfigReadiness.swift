@@ -91,3 +91,21 @@ func lbStartContainerThemeResolution(
         apply(lbContainerTheme(for: readiness.sdkConfig()))
     }
 }
+
+/// Upper bound (milliseconds) a `LivebuyLiveEntry` first poll round waits for config-ready before it
+/// proceeds with its defaults (rb-ios-live-entry-first-round-await-config). Same order of magnitude as
+/// the `configure` no-cache block (<= 5 s); much shorter than the theme wait (~31.5 s) so a host whose
+/// config never arrives is not kept from showing the entry for half a minute.
+let lbLiveEntryFirstRoundConfigWaitCapMs: UInt64 = 5000
+
+/// Waits on the shared retry schedule for config-ready, but gives up once the sleeps taken so far
+/// reach `capMs` (so the real wait is at most `capMs` plus one schedule step). Returns whether
+/// config-ready held. Returns immediately (no sleep) when `isReady()` already holds.
+func lbAwaitSdkConfigCapped(capMs: UInt64,
+                            isReady: () -> Bool,
+                            sleep: (UInt64) async -> Void) async -> Bool {
+    var waited: UInt64 = 0
+    _ = await lbAwaitSdkCondition({ isReady() || waited >= capMs },
+                                  sleep: { ms in waited += ms; await sleep(ms) })
+    return isReady()
+}
