@@ -5,6 +5,19 @@ All notable changes to the Livebuy iOS SDK will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.40.1] - 2026-12-19
+
+> **Patch（iOS＋Android 同發）。** `show_stock` 缺鍵／null／無法解碼時，core 預設由隱藏庫存改為顯示庫存。
+> 只動 `LivebuySDK`（core）；`LivebuyUI` 與 `LivebuyReferenceUI` 沒有變更。**無公開型別／方法變動、無 BREAKING**；有一項預期內的行為改變（見下，⚠️）。完整敘述見 [`docs/release-notes/v4.40.1.md`](../docs/release-notes/v4.40.1.md)。
+
+### Fixed
+
+- `/sdk/video`、`/sdk/widget`、`/sdk/widget/live` 回應的 `shop.show_stock`（及 widget 影片的 `show_stock`）缺鍵、null 或無法解碼時，預設由「隱藏庫存」改為「顯示庫存」，與後端 `shops.show_stock NOT NULL DEFAULT 1` 及 reference-ui 對 `extensions.show_stock` 的缺值處理一致；後端明確送 `0`／`false` 仍隱藏；`is_subscribe` 缺值仍為 `false`。
+
+### Changed
+
+- ⚠️ **回應缺 `show_stock` 欄位的 host（例如舊後端），庫存數字由隱藏變為顯示。** 正常後端恆送該欄位，行為不變。公開型別不變。
+
 ## [4.40.0] - 2026-12-19
 
 > **Minor（iOS＋Android 同發）。** 新增第六語系泰文 `th-TH`（後端已於 2026-12-16 新增）。
