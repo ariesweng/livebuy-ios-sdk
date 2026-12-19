@@ -21,8 +21,8 @@ import Foundation
 
 enum ReferenceUIStrings {
 
-    /// The 5 locales reference-ui ships tables for — same set as core's `currentLanguage`.
-    static let supportedLanguages: [String] = ["zh-TW", "zh-CN", "en", "ms-MY", "id-ID"]
+    /// The 6 locales reference-ui ships tables for — same set as core's `currentLanguage`.
+    static let supportedLanguages: [String] = ["zh-TW", "zh-CN", "en", "ms-MY", "id-ID", "th-TH"]
 
     /// Fallback locale: the missing-key fallback table in `resolve` AND the value
     /// `ReferenceUILanguage.normalize` maps unsupported / empty codes to. `en`, matching core's
@@ -37,6 +37,7 @@ enum ReferenceUIStrings {
         "en": en,
         "ms-MY": msMY,
         "id-ID": idID,
+        "th-TH": thTH,
     ]
 
     /// Look up `key` in the CURRENT reference-ui language and substitute `{name}` placeholders.
@@ -84,7 +85,7 @@ enum ReferenceUIStrings {
     // MARK: - Locale-aware formatting
 
     /// The Foundation `Locale` used for date formatting in `language`. Callers pass an already
-    /// normalized code (one of the 5 supported), so `default` is only reached by "zh-TW" — it is
+    /// normalized code (one of the 6 supported), so `default` is only reached by "zh-TW" — it is
     /// not a string fallback and is unaffected by `fallbackLanguage`.
     static func locale(for language: String) -> Locale {
         switch language {
@@ -92,12 +93,13 @@ enum ReferenceUIStrings {
         case "en": return Locale(identifier: "en_US")
         case "ms-MY": return Locale(identifier: "ms_MY")
         case "id-ID": return Locale(identifier: "id_ID")
+        case "th-TH": return Locale(identifier: "th_TH")
         default: return Locale(identifier: "zh_TW")
         }
     }
 
     /// Month + day in `language`'s CLDR "MMMd" skeleton (zh-TW `6月11日`, en `Jun 11`,
-    /// ms-MY / id-ID `11 Jun`). Fixed Gregorian calendar + GMT on both the components and the
+    /// ms-MY / id-ID `11 Jun`, th-TH `11 มิ.ย.`). Fixed Gregorian calendar + GMT on both the components and the
     /// formatter → timezone-independent and deterministic. nil for an invalid month/day.
     static func monthDay(month: Int, day: Int, language: String) -> String? {
         var calendar = Calendar(identifier: .gregorian)

@@ -82,7 +82,7 @@ public struct UpcomingCountdownView: View {
 
     /// Reformat `publish_at` `"2026-06-11 13:40:00"` → month + day in the CURRENT reference-ui
     /// language (`rb-ios-i18n-string-table`): zh-TW / zh-CN `"6月11日"`（去前導 0）, en `"Jun 11"`,
-    /// ms-MY / id-ID `"11 Jun"` — the locale's CLDR `MMMd` skeleton via
+    /// ms-MY / id-ID `"11 Jun"`, th-TH `"11 มิ.ย."` — the locale's CLDR `MMMd` skeleton via
     /// `ReferenceUIStrings.monthDay`. Month / day come from pure string components and are
     /// formatted on a fixed Gregorian / GMT calendar → timezone-independent + deterministic.
     /// Empty / unexpected shape → "".

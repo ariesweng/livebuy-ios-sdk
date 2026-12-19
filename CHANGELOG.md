@@ -5,6 +5,24 @@ All notable changes to the Livebuy iOS SDK will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.40.0] - 2026-12-19
+
+> **Minor（iOS＋Android 同發）。** 新增第六語系泰文 `th-TH`（後端已於 2026-12-16 新增）。
+> 動到 `LivebuySDK`（core）與 `LivebuyReferenceUI`（reference-ui）；view-model 沒有變更。**無公開型別／方法被移除或改名、無 BREAKING**；
+> 有一項預期內的行為改變（見下，⚠️）。完整敘述見 [`docs/release-notes/v4.40.0.md`](../docs/release-notes/v4.40.0.md)。
+
+### Added
+
+- 泰文 `th-TH`：`configure(lang:)`／`setLanguage` 接受 `th-TH`；裝置語言為泰文（`th`、`th-TH`、`th_TH` 等）且 host 未指定時自動使用 `th-TH`；請求 `lang` 的送出規則不變；後端回傳的 `th-TH`（`/sdk/widget` `lang`、`/sdk/config` `extensions.lang`）依既有優先序採用。
+- drop-in 預設 UI 的泰文文案（含錯誤、檢舉／封鎖／條款同意、搶購下標）與泰文預告日期格式（`11 มิ.ย.`，固定西曆）。
+- core 聊天室組字泰文句型（加入、購買、中獎、活動公告、下單規則等），逐字取自後端泰文語言檔。
+
+### Changed
+
+- ⚠️ **泰文裝置、host 未指定語言時，畫面語言由英文變為泰文**（過去不支援泰文而落到 `en`）。要維持英文請明確指定 `lang = "en"`。
+- ⚠️ **泰文譯文有 75 個 key 為自行翻譯、尚未經泰語母語者審閱**（含檢舉／封鎖／條款同意等）；面向泰國使用者前請母語者確認。
+- 裸碼 `th` 傳給 `configure(lang:)` 不被接受（與 `ms`／`id` 一致），請用 `th-TH`。
+
 ## [4.39.0] - 2026-12-18
 
 > **Minor（iOS＋Android 同發）。** 直播懸浮入口自動套用後台 `floating_setting`、沒有直播時顯示影片、App 回前景自動重抓 `/sdk/config`、容忍 `/sdk/widget/live` 的 null 網址。

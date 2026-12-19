@@ -36,7 +36,7 @@ final class ReferenceUILanguage: ObservableObject {
     /// The process-wide instance every reference-ui view observes.
     static let shared = ReferenceUILanguage()
 
-    /// The language reported by the source (always one of the 5 supported codes). Main thread.
+    /// The language reported by the source (always one of the 6 supported codes). Main thread.
     @Published private(set) var code: String
 
     /// Test-only pin; wins over `code` when non-nil. Main thread.
