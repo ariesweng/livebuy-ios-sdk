@@ -100,9 +100,12 @@ public struct CarouselView: View {
     /// live `/sdk/widget` update re-derives; when nothing is configured this is
     /// EQUAL to `resolvedTheme`, keeping existing snapshots byte-identical.
     public var theme: ReferenceUITheme {
-        ReferenceUIWidgetEmbedTheme.derive(from: resolvedTheme,
-                                           widgetColor: model.widgetColor,
-                                           widgetBgcolor: model.widgetBgcolor)
+        ReferenceUIWidgetEmbedTheme.applyHostOverride(
+            to: ReferenceUIWidgetEmbedTheme.derive(from: resolvedTheme,
+                                                   widgetColor: model.widgetColor,
+                                                   widgetBgcolor: model.widgetBgcolor),
+            textHex: widgetTextColor,
+            backgroundHex: widgetBackgroundColor)
     }
 
     /// Section title (heavy, leading). Defaults to the design's「精選影片」. An empty
@@ -121,6 +124,14 @@ public struct CarouselView: View {
     /// runtime) → cards render `preview → cover → placeholder`.
     public let live: Bool
 
+    /// Host's explicit widget text color (6-digit hex), applied AFTER the `/sdk/widget`
+    /// derivation (`widget-embed-colors` host override). nil / unparseable → ignored.
+    public let widgetTextColor: String?
+
+    /// Host's explicit widget background color (6-digit hex); same semantics as
+    /// `widgetTextColor`. No transparent option.
+    public let widgetBackgroundColor: String?
+
     /// Card tap (and the「查看更多」header link proxy) → host-wired exit
     /// (`onTapVideo(item)` → host → core open player for `item.id` / list nav). nil
     /// for demo / snapshot instances — the row is inert. This layer NEVER opens the
@@ -134,6 +145,8 @@ public struct CarouselView: View {
         subtitle: String? = nil,
         cardWidth: CGFloat = 132,
         live: Bool = false,
+        widgetTextColor: String? = nil,
+        widgetBackgroundColor: String? = nil,
         onTapVideo: ((LBVideoItem) -> Void)? = nil
     ) {
         self.model = model
@@ -142,6 +155,8 @@ public struct CarouselView: View {
         self.subtitle = subtitle
         self.cardWidth = cardWidth
         self.live = live
+        self.widgetTextColor = widgetTextColor
+        self.widgetBackgroundColor = widgetBackgroundColor
         self.onTapVideo = onTapVideo
     }
 

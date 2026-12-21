@@ -5,6 +5,20 @@ All notable changes to the Livebuy iOS SDK will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.41.0] - 2026-12-21
+
+> **Minor（iOS＋Android 同發）。** 只動 reference-ui（`LivebuyReferenceUI`／`livebuy-reference-ui`）：主色與字級的合併順序改為 host 優先；輪播與影音商城新增 host 可覆寫背景色與文字色的參數；色碼解析規則統一。
+> `LivebuySDK`（core）與 `LivebuyUI`（view-model）原始碼沒有變更。**新增選填公開參數、無簽章破壞**；有兩項預期內的行為改變（見下，⚠️）。完整敘述見 [`docs/release-notes/v4.41.0.md`](../docs/release-notes/v4.41.0.md)。
+
+### Added
+
+- `LivebuyWidgetConfig`（drop-in `LivebuyWidget` 設定）新增選填 `widgetTextColor`／`widgetBackgroundColor`（預設 `nil`／`null`）：host 可覆寫輪播與影音商城的文字色與背景色。優先序：host 設定 > 後台 widget 顏色（`widget_color`／`widget_bgcolor`）> 內建預設。只作用輪播與影音商城兩個列表表面，不影響懸浮窗、縮小窗與播放器。Android 的 `WidgetOverlayView` 也開放同名參數。不檢查對比度、不支援透明。
+
+### Changed
+
+- ⚠️ 主色（`primaryColor`）與字級（`fontScale`）的合併順序改為 **host 設定 > 後台 `sdkConfig.theme` > 內建預設**（原為後台優先）。同時有 host 設定與後台設定的 host，畫面會改採 host 的值。目前正式機沒有商家設定 `sdkConfig.theme`，實際不受影響。
+- ⚠️ 色碼解析統一為「整串去空白後，可有 `#`，3 碼縮寫或 6 碼 ASCII 十六進位」，其餘一律視為沒給（落到下一層）。過去 iOS 會吃前綴相符的怪字串、Flutter 會吃帶正負號字串、Android 會吃全形數字；四端現在一致。
+
 ## [4.40.1] - 2026-12-19
 
 > **Patch（iOS＋Android 同發）。** `show_stock` 缺鍵／null／無法解碼時，core 預設由隱藏庫存改為顯示庫存。

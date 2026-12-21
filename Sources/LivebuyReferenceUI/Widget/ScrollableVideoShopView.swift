@@ -68,6 +68,11 @@ public struct ScrollableVideoShopView: View {
     /// `preview → cover → placeholder`).
     public let live: Bool
 
+    /// Host's explicit widget text / background colors (6-digit hex), forwarded to the grid
+    /// surface which applies them after the `/sdk/widget` derivation. nil → ignored.
+    public let widgetTextColor: String?
+    public let widgetBackgroundColor: String?
+
     /// Card tap → host-wired exit, passed through UNTOUCHED to the grid surface
     /// (→ host → core open player for `item.id`). nil → inert.
     private let onTapVideo: ((LBVideoItem) -> Void)?
@@ -80,12 +85,16 @@ public struct ScrollableVideoShopView: View {
         model: WidgetModel,
         theme: ReferenceUITheme,
         live: Bool = false,
+        widgetTextColor: String? = nil,
+        widgetBackgroundColor: String? = nil,
         onTapVideo: ((LBVideoItem) -> Void)? = nil,
         onLoadMore: (() -> Void)? = nil
     ) {
         self.model = model
         self.theme = theme
         self.live = live
+        self.widgetTextColor = widgetTextColor
+        self.widgetBackgroundColor = widgetBackgroundColor
         self.onTapVideo = onTapVideo
         self.onLoadMore = onLoadMore
     }
@@ -138,6 +147,8 @@ public struct ScrollableVideoShopView: View {
                         // Lazy-load drop-in: the wrapper auto-loads on scroll, so the grid's
                         // footer drops its manual button for a dim caption.
                         autoLoadOnScroll: true,
+                        widgetTextColor: widgetTextColor,
+                        widgetBackgroundColor: widgetBackgroundColor,
                         onTapVideo: onTapVideo,
                         onLoadMore: onLoadMore)
 

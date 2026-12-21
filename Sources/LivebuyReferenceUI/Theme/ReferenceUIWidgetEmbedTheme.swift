@@ -26,7 +26,18 @@ import SwiftUI
 //
 // Effective priority (high → low):
 //
-//     sdkConfig.theme  >  widget colors (here)  >  LBUIOptions  >  minimal palette
+//     host override (applyHostOverride)  >  widget colors (derive)  >  minimal palette
+//
+// `sdkConfig.theme` / `LBUIOptions.theme` only decide `accent` / `fontScale`; they do
+// NOT overlap with `background` / `text`, so they do not take part in this order.
+//
+// Processing order (widget-embed-colors-host-override-reference-ui):
+//
+//     ReferenceUIThemeResolver.resolve(...)  →  derive(...)  →  applyHostOverride(...)
+//
+// The host override (`widgetTextColor` / `widgetBackgroundColor` on `LivebuyWidgetConfig`)
+// lives in reference-ui only — never in `LBUIOptions` (view-model layer is zero-pixel) and
+// never an input of the resolver.
 //
 // Pure — no global reads, no side effects (`docs/unit-test-discipline.md`).
 
@@ -69,6 +80,29 @@ public enum ReferenceUIWidgetEmbedTheme {
             accent: theme.accent,
             background: background,
             text: text,
+            cornerRadius: theme.cornerRadius,
+            fontScale: theme.fontScale
+        )
+    }
+
+    /// Overlay the HOST's explicit widget text / background colors AFTER `derive`.
+    ///
+    /// - `textHex` parses as a 6-digit hex (`Color(hex:)`) → `text` becomes that color
+    ///   (any color, not limited to white). Otherwise `text` is left alone.
+    /// - `backgroundHex` likewise for `background`.
+    /// - `nil`, the empty string and any unparseable string all mean "host did not give
+    ///   one" — never an error, never transparent. No contrast check is performed.
+    ///
+    /// Pure: no global reads. When neither value is usable the result is EQUAL to `theme`
+    /// (existing snapshot baselines stay byte-identical). `accent` / `cornerRadius` /
+    /// `fontScale` never change.
+    public static func applyHostOverride(to theme: ReferenceUITheme,
+                                         textHex: String?,
+                                         backgroundHex: String?) -> ReferenceUITheme {
+        ReferenceUITheme(
+            accent: theme.accent,
+            background: backgroundHex.flatMap { Color(hex: $0) } ?? theme.background,
+            text: textHex.flatMap { Color(hex: $0) } ?? theme.text,
             cornerRadius: theme.cornerRadius,
             fontScale: theme.fontScale
         )

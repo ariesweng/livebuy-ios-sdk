@@ -681,7 +681,7 @@ public struct LivebuyPlayer: UIViewControllerRepresentable {
         }
     }
 
-    /// `sdkConfig.theme` > host options > minimal palette (existing resolver). No host
+    /// host options > `sdkConfig.theme` > minimal palette (existing resolver). No host
     /// options surface yet → nil (sdkConfig / minimal).
     private func resolveTheme() -> ReferenceUITheme {
         ReferenceUIThemeResolver.resolve(

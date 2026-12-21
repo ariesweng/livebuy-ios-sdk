@@ -82,9 +82,12 @@ public struct ScrollableCarouselView: View {
     /// `widgetColor` / `widgetBgcolor` (`widget-embed-colors`); EQUAL to
     /// `resolvedTheme` when nothing is configured.
     public var theme: ReferenceUITheme {
-        ReferenceUIWidgetEmbedTheme.derive(from: resolvedTheme,
-                                           widgetColor: model.widgetColor,
-                                           widgetBgcolor: model.widgetBgcolor)
+        ReferenceUIWidgetEmbedTheme.applyHostOverride(
+            to: ReferenceUIWidgetEmbedTheme.derive(from: resolvedTheme,
+                                                   widgetColor: model.widgetColor,
+                                                   widgetBgcolor: model.widgetBgcolor),
+            textHex: widgetTextColor,
+            backgroundHex: widgetBackgroundColor)
     }
 
     /// Section title, forwarded to `CarouselHeaderView`. Defaults to「精選影片」.
@@ -106,6 +109,14 @@ public struct ScrollableCarouselView: View {
     /// `preview → cover → placeholder`).
     public let live: Bool
 
+    /// Host's explicit widget text color (6-digit hex), applied AFTER the `/sdk/widget`
+    /// derivation (`widget-embed-colors` host override). nil / unparseable → ignored.
+    public let widgetTextColor: String?
+
+    /// Host's explicit widget background color (6-digit hex); same semantics as
+    /// `widgetTextColor`. No transparent option.
+    public let widgetBackgroundColor: String?
+
     /// 「查看更多 ›」→ host-wired exit, passed through UNTOUCHED to
     /// `CarouselHeaderView` (the host's real see-all / list-navigation entry —
     /// no `videos.first` proxy here). nil → inert.
@@ -123,6 +134,8 @@ public struct ScrollableCarouselView: View {
         showsHeader: Bool = true,
         cardWidth: CGFloat = 132,
         live: Bool = false,
+        widgetTextColor: String? = nil,
+        widgetBackgroundColor: String? = nil,
         onSeeMore: (() -> Void)? = nil,
         onTapVideo: ((LBVideoItem) -> Void)? = nil
     ) {
@@ -133,6 +146,8 @@ public struct ScrollableCarouselView: View {
         self.showsHeader = showsHeader
         self.cardWidth = cardWidth
         self.live = live
+        self.widgetTextColor = widgetTextColor
+        self.widgetBackgroundColor = widgetBackgroundColor
         self.onSeeMore = onSeeMore
         self.onTapVideo = onTapVideo
     }

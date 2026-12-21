@@ -5,17 +5,17 @@ import LivebuyUI
 // MARK: - ReferenceUIThemeResolver — pure theme merge
 //
 // Spec: `reference-ui-rendering/spec.md`
-//   § "Reference-UI 主題解析合併序 sdkConfig.theme > host options > minimal palette"
+//   § "Reference-UI 主題解析合併序 host options > sdkConfig.theme > minimal palette"
 // Design: rb-ios-scaffold design.md D-E.
 //
 // Pure function: inputs three sources, outputs a resolved `ReferenceUITheme`,
 // NO implicit global side effects (`docs/unit-test-discipline.md`). Merge order
 // (high → low):
 //
-//     sdkConfig.theme (core)  >  LBUIOptions (host)  >  minimal palette (fallback)
+//     LBUIOptions (host)  >  sdkConfig.theme (core)  >  minimal palette (fallback)
 //
-// Each token resolves INDEPENDENTLY through the chain — a core theme that
-// supplies only `primaryColor` still lets `fontScale` fall through to host /
+// Each token resolves INDEPENDENTLY through the chain — a host theme that
+// supplies only `primaryColor` still lets `fontScale` fall through to core /
 // minimal. This is intentional per-field merge (not all-or-nothing).
 //
 // This resolver is and stays INDEPENDENT of `widget_color` / `widget_bgcolor`:
@@ -24,17 +24,17 @@ import LivebuyUI
 // SEPARATE, NARROWER step that runs after this one and only on the three widget
 // surfaces — `ReferenceUIWidgetEmbedTheme.derive` (rb-ios-widget-embed-colors).
 // Wiring them in here would tint the player and every sheet, since `background` /
-// `text` are global tokens. Effective order:
-//
-//   sdkConfig.theme  >  widget colors (widget surfaces only)  >  LBUIOptions  >  minimal
+// `text` are global tokens. Widget-color derivation only affects the widget
+// surfaces and only moves `background` / `text`; the host has no input for those
+// two fields today, so flipping host over core here does not touch them.
 
 public enum ReferenceUIThemeResolver {
 
     /// Resolve the effective reference-ui theme from the three sources.
     ///
     /// - Parameters:
-    ///   - coreTheme:    `sdkConfig.theme` (core global theme), highest priority.
-    ///   - hostOptions:  the host-supplied `LBUIOptions` (its `.theme`), middle.
+    ///   - coreTheme:    `sdkConfig.theme` (core global theme), middle priority.
+    ///   - hostOptions:  the host-supplied `LBUIOptions` (its `.theme`), highest.
     ///   - fallback:     the lowest-priority palette (default: minimal).
     /// - Returns: the merged `ReferenceUITheme`.
     public static func resolve(coreTheme: SDKConfig.Theme?,
@@ -42,11 +42,11 @@ public enum ReferenceUIThemeResolver {
                                fallback: ReferenceUITheme = ReferenceUIThemePalette.minimal) -> ReferenceUITheme {
         let hostTheme = hostOptions?.theme
 
-        // primaryColor → accent (per-field chain: core > host > fallback).
-        let accent = firstColor(coreTheme?.primaryColor, hostTheme?.primaryColor) ?? fallback.accent
+        // primaryColor → accent (per-field chain: host > core > fallback).
+        let accent = firstColor(hostTheme?.primaryColor, coreTheme?.primaryColor) ?? fallback.accent
 
-        // fontScale (Float on the wire) → CGFloat (core > host > fallback).
-        let fontScale = firstFontScale(coreTheme?.fontScale, hostTheme?.fontScale) ?? fallback.fontScale
+        // fontScale (Float on the wire) → CGFloat (host > core > fallback).
+        let fontScale = firstFontScale(hostTheme?.fontScale, coreTheme?.fontScale) ?? fallback.fontScale
 
         // background / text / cornerRadius have no core/host wire field today, so
         // they take the fallback palette directly (future family changes may add

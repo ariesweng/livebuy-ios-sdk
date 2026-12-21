@@ -5,7 +5,7 @@ import LivebuyUI
 // MARK: - ReferenceUITheme — reference-ui resolved palette + tokens
 //
 // Spec: `reference-ui-rendering/spec.md`
-//   § "Reference-UI 主題解析合併序 sdkConfig.theme > host options > minimal palette"
+//   § "Reference-UI 主題解析合併序 host options > sdkConfig.theme > minimal palette"
 // Design: rb-ios-scaffold design.md D-E.
 //
 // This is the reference-ui (pixel layer) resolved theme, produced WITHOUT any
@@ -23,7 +23,7 @@ import LivebuyUI
 public struct ReferenceUITheme: Equatable {
 
     /// Brand / action accent (e.g. the LIVE badge, primary CTA). Resolved from
-    /// `sdkConfig.theme.primaryColor` > `LBUIOptions.theme.primaryColor` >
+    /// `LBUIOptions.theme.primaryColor` > `sdkConfig.theme.primaryColor` >
     /// minimal palette accent.
     public let accent: Color
 
@@ -37,7 +37,7 @@ public struct ReferenceUITheme: Equatable {
     public let cornerRadius: CGFloat
 
     /// Global font scale (1.0 = unscaled). Resolved from
-    /// `sdkConfig.theme.fontScale` > `LBUIOptions.theme.fontScale` > 1.0.
+    /// `LBUIOptions.theme.fontScale` > `sdkConfig.theme.fontScale` > 1.0.
     public let fontScale: CGFloat
 
     public init(accent: Color,
@@ -100,8 +100,11 @@ extension Color {
         }
         guard s.count == 6 else { return nil }
 
-        var rgb: UInt64 = 0
-        guard Scanner(string: s).scanHexInt64(&rgb) else { return nil }
+        // The WHOLE string must be 6 ASCII hex digits. `Scanner.scanHexInt64` alone only needs a
+        // valid PREFIX (`12345g`, `0x1234`, `12 345` would all "succeed"), so validate first —
+        // identical rule on iOS / Android / RN / Flutter (`reference-ui-hex-ascii-strict-parity`).
+        guard s.allSatisfy({ $0.isASCII && $0.isHexDigit }),
+              let rgb = UInt64(s, radix: 16) else { return nil }
 
         let r = Double((rgb & 0xFF0000) >> 16) / 255.0
         let g = Double((rgb & 0x00FF00) >> 8) / 255.0

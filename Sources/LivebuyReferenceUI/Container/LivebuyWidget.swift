@@ -74,6 +74,17 @@ public struct LivebuyWidgetConfig {
     /// delegates to it and never instantiates concrete surface types itself.
     public var design: ReferenceUIDesign = MinimalDesign()
 
+    /// Host's explicit widget TEXT color (6-digit hex, `#` optional). Overrides the backend
+    /// `widget_color` result on the carousel / grid surfaces only (host > backend widget
+    /// colors > minimal palette). DEFAULT `nil`; empty / unparseable → treated as not given.
+    /// Not a `LBUIOptions` field (view-model layer is zero-pixel). No contrast check.
+    public var widgetTextColor: String?
+
+    /// Host's explicit widget BACKGROUND color (6-digit hex, `#` optional). Overrides the
+    /// backend `widget_bgcolor` on the carousel / grid surfaces only. DEFAULT `nil`;
+    /// empty / unparseable → not given (never transparent; transparent is unsupported).
+    public var widgetBackgroundColor: String?
+
     public init() {}
 }
 
@@ -410,7 +421,9 @@ public struct LivebuyWidget: View {
             onTapVideo: externalLiveAwareTap(effectiveOnTapVideo),
             onSeeMore: config.onSeeMore,
             onLoadMore: { controller.requestLoadMore() },
-            showsHeader: config.showsHeader)
+            showsHeader: config.showsHeader,
+            widgetTextColor: config.widgetTextColor,
+            widgetBackgroundColor: config.widgetBackgroundColor)
         switch mode {
         case .grid:
             return resolveDesign().widgetGrid(context)

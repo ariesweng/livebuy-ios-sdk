@@ -108,15 +108,26 @@ public struct VideoShopGridView: View {
     /// configured this is EQUAL to `resolvedTheme`, keeping existing snapshots
     /// byte-identical.
     public var theme: ReferenceUITheme {
-        ReferenceUIWidgetEmbedTheme.derive(from: resolvedTheme,
-                                           widgetColor: model.widgetColor,
-                                           widgetBgcolor: model.widgetBgcolor)
+        ReferenceUIWidgetEmbedTheme.applyHostOverride(
+            to: ReferenceUIWidgetEmbedTheme.derive(from: resolvedTheme,
+                                                   widgetColor: model.widgetColor,
+                                                   widgetBgcolor: model.widgetBgcolor),
+            textHex: widgetTextColor,
+            backgroundHex: widgetBackgroundColor)
     }
 
     /// Runtime media gate forwarded to every `CarouselCardView`. `false` (default —
     /// demo / snapshot) → placeholder thumbnails (baselines unchanged); `true` (host
     /// runtime) → cards render `preview → cover → placeholder`.
     public let live: Bool
+
+    /// Host's explicit widget text color (6-digit hex), applied AFTER the `/sdk/widget`
+    /// derivation (`widget-embed-colors` host override). nil / unparseable → ignored.
+    public let widgetTextColor: String?
+
+    /// Host's explicit widget background color (6-digit hex); same semantics as
+    /// `widgetTextColor`. No transparent option.
+    public let widgetBackgroundColor: String?
 
     /// HOST-SCROLL EMBEDDING opt-in (rb-ios-widget-host-scroll D2). `false`
     /// (default): the unchanged windowed rendering — `GeometryReader` root +
@@ -159,12 +170,16 @@ public struct VideoShopGridView: View {
         hostScrollable: Bool = false,
         containerWidth: CGFloat = 393,
         autoLoadOnScroll: Bool = false,
+        widgetTextColor: String? = nil,
+        widgetBackgroundColor: String? = nil,
         onTapVideo: ((LBVideoItem) -> Void)? = nil,
         onLoadMore: (() -> Void)? = nil
     ) {
         self.model = model
         self.resolvedTheme = theme
         self.live = live
+        self.widgetTextColor = widgetTextColor
+        self.widgetBackgroundColor = widgetBackgroundColor
         self.hostScrollable = hostScrollable
         self.containerWidth = containerWidth
         self.autoLoadOnScroll = autoLoadOnScroll

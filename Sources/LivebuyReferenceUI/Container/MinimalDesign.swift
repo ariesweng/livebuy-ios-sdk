@@ -75,6 +75,8 @@ public struct MinimalDesign: ReferenceUIDesign {
                 theme: context.theme,
                 showsHeader: context.showsHeader,
                 live: context.live,
+                widgetTextColor: context.widgetTextColor,
+                widgetBackgroundColor: context.widgetBackgroundColor,
                 onSeeMore: context.onSeeMore,
                 onTapVideo: context.onTapVideo))
     }
@@ -86,6 +88,8 @@ public struct MinimalDesign: ReferenceUIDesign {
                 model: context.model,
                 theme: context.theme,
                 live: context.live,
+                widgetTextColor: context.widgetTextColor,
+                widgetBackgroundColor: context.widgetBackgroundColor,
                 onTapVideo: context.onTapVideo,
                 onLoadMore: context.onLoadMore))
     }

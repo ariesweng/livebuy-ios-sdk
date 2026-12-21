@@ -217,6 +217,11 @@ public struct WidgetSurfaceContext {
     /// `ScrollableCarouselView` → `CarouselHeaderView`. DEFAULT `true` (unchanged
     /// behavior). Grid surfaces (`widgetGrid`) ignore this — grid has no header.
     public let showsHeader: Bool
+    /// Host's explicit widget text color (6-digit hex), applied by the carousel / grid surfaces
+    /// AFTER the `/sdk/widget` derivation (widget-embed-colors host override). nil → none.
+    public let widgetTextColor: String?
+    /// Host's explicit widget background color (6-digit hex); same semantics. nil → none.
+    public let widgetBackgroundColor: String?
 
     public init(
         model: WidgetModel,
@@ -225,7 +230,9 @@ public struct WidgetSurfaceContext {
         onTapVideo: ((LBVideoItem) -> Void)?,
         onSeeMore: (() -> Void)?,
         onLoadMore: @escaping () -> Void,
-        showsHeader: Bool = true
+        showsHeader: Bool = true,
+        widgetTextColor: String? = nil,
+        widgetBackgroundColor: String? = nil
     ) {
         self.model = model
         self.theme = theme
@@ -234,6 +241,8 @@ public struct WidgetSurfaceContext {
         self.onSeeMore = onSeeMore
         self.onLoadMore = onLoadMore
         self.showsHeader = showsHeader
+        self.widgetTextColor = widgetTextColor
+        self.widgetBackgroundColor = widgetBackgroundColor
     }
 }
 

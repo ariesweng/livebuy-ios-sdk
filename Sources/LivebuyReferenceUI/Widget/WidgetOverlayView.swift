@@ -180,6 +180,11 @@ public struct WidgetOverlayView: View {
     /// reference-ui 393pt canvas.
     public let containerWidth: CGFloat
 
+    /// Host's explicit widget text / background colors (6-digit hex), forwarded to the
+    /// carousel and grid surfaces ONLY (floating / minimized are unaffected). nil → none.
+    public let widgetTextColor: String?
+    public let widgetBackgroundColor: String?
+
     // MARK: - Host-wired action closures (design §"守住的不變式": host-wired exit)
     //
     // Each nil-defaulted; a nil closure means an inert interaction (demo / snapshot
@@ -201,6 +206,8 @@ public struct WidgetOverlayView: View {
         live: Bool = false,
         hostScrollable: Bool = false,
         containerWidth: CGFloat = 393,
+        widgetTextColor: String? = nil,
+        widgetBackgroundColor: String? = nil,
         onTapVideo: ((LBVideoItem) -> Void)? = nil,
         onClose: (() -> Void)? = nil,
         onExpand: (() -> Void)? = nil,
@@ -211,6 +218,8 @@ public struct WidgetOverlayView: View {
         self.live = live
         self.hostScrollable = hostScrollable
         self.containerWidth = containerWidth
+        self.widgetTextColor = widgetTextColor
+        self.widgetBackgroundColor = widgetBackgroundColor
         self.onTapVideo = onTapVideo
         self.onClose = onClose
         self.onExpand = onExpand
@@ -245,6 +254,8 @@ public struct WidgetOverlayView: View {
                 model: model,
                 theme: theme,
                 live: live,
+                widgetTextColor: widgetTextColor,
+                widgetBackgroundColor: widgetBackgroundColor,
                 onTapVideo: { item in routedTapVideo(item) })
 
         case .grid:
@@ -256,6 +267,8 @@ public struct WidgetOverlayView: View {
                 live: live,
                 hostScrollable: hostScrollable,
                 containerWidth: containerWidth,
+                widgetTextColor: widgetTextColor,
+                widgetBackgroundColor: widgetBackgroundColor,
                 onTapVideo: { item in routedTapVideo(item) },
                 onLoadMore: { onLoadMore?() })
 

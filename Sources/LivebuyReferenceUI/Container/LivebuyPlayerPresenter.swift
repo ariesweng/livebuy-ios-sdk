@@ -201,7 +201,7 @@ public struct LivebuyPlayerPresenter: ViewModifier {
     let config: LivebuyPlayerConfig
 
     /// Optional theme override for the floating card. nil → resolve via the same
-    /// `sdkConfig.theme > host options > minimal palette` order `LivebuyPlayer` uses.
+    /// `host options > sdkConfig.theme > minimal palette` order `LivebuyPlayer` uses.
     let themeOverride: ReferenceUITheme?
 
     /// The floating preview card's initial resting corner — the **raw** wire value the host
@@ -661,7 +661,7 @@ public struct LivebuyPlayerPresenter: ViewModifier {
     }
 
     /// The floating card's theme: the explicit override, else the resolved
-    /// `sdkConfig.theme > host options > minimal palette` (same resolver `LivebuyPlayer` uses).
+    /// `host options > sdkConfig.theme > minimal palette` (same resolver `LivebuyPlayer` uses).
     private var resolvedTheme: ReferenceUITheme {
         themeOverride
             ?? ReferenceUIThemeResolver.resolve(
