@@ -431,6 +431,7 @@ public struct LivebuyPlayerPresenter: ViewModifier {
         if let v = video {
             LivebuyPlayer(videoId: v.id, config: composedConfig)
                 .ignoresSafeArea()
+                .modifier(LBWideScreenStatusBarHidden(active: !isMinimized))
                 .opacity(isMinimized ? 0 : 1)
                 .allowsHitTesting(!isMinimized)
         }

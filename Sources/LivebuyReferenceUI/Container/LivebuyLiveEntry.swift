@@ -748,6 +748,7 @@ public struct LivebuyLiveEntry: View {
         .fullScreenCover(item: $defaultPresented) { p in
             LivebuyPlayer(videoId: p.id, config: defaultPlayerConfig)
                 .ignoresSafeArea()
+                .modifier(LBWideScreenStatusBarHidden(active: true))
         }
     }
 

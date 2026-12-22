@@ -1386,6 +1386,11 @@ public struct PlayerShellView: View {
     /// （往左縮短）避讓浮動袋，浮動袋本身不動（rb-ios-vod-now-introducing-no-bag-overlap）。
     private static let floatingBagClearance: CGFloat = 68
 
+    /// VOD「正在介紹」卡的寬度上限（pt）。手機寬度下卡片本來就窄於此值（440pt 螢幕約 364pt）；
+    /// 只在寬螢幕（iPhone Duo 內螢幕、iPad）生效，卡片靠左、不再橫跨整個畫面
+    /// （rb-ios-now-introducing-wide-screen-max-width）。
+    private static let nowIntroducingMaxWidth: CGFloat = 400
+
     /// LIVE pinned-card tap handler → `model.routeProductTap` (container `onProductTapRoute` = the
     /// drop-in's `config.onProductTap` resolution when set, else `performProductTap`).
     /// Factored out so the card's tap behavior is unit-testable without mounting SwiftUI.
@@ -1817,9 +1822,12 @@ public struct PlayerShellView: View {
                             // startPhase ∈ {.buffering, .done}），trailing 內縮讓出浮動袋的右側空間，
                             // 避免卡片右下角與袋重疊（rb-ios-vod-now-introducing-no-bag-overlap）。
                             // 開場序列（.loading / .splash）無袋 → 維持 8（避讓跟隨浮動袋顯示時機）。
+                            .frame(maxWidth: Self.nowIntroducingMaxWidth)
                             .padding(.leading, 8)
                             .padding(.trailing, showsVodMainChrome ? Self.floatingBagClearance : 8)
                             .padding(.bottom, 12 + scrubChromeLiftIfExpanded)
+                            // 寬螢幕下卡片被上限夾住時靠左（外層 VStack 預設置中）。
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
             }

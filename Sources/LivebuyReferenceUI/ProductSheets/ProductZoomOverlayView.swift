@@ -257,6 +257,7 @@ public struct ProductZoomOverlayView: View {
                 .buttonStyle(PlainButtonStyle())
                 // E2E: the top-right zoom close button (zoom-close).
                 .accessibilityIdentifier(LBAccessibilityID.zoomClose)
+                .modifier(LBBelowCornerCamera())
                 .padding(.top, 14)
                 .padding(.trailing, 14)
             }

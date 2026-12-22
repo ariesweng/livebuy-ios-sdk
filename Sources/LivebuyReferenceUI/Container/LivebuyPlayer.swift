@@ -837,7 +837,7 @@ public struct LivebuyPlayer: UIViewControllerRepresentable {
         // switches) deliberately omits `startAt` — see `LivebuyPlayerConfig.initialSeekSeconds`.
         player.load(videoId: videoId, startAt: config.initialSeekSeconds)
 
-        let nav = UINavigationController(rootViewController: player)
+        let nav = LBPlayerNavigationController(rootViewController: player)
         nav.setNavigationBarHidden(true, animated: false)
         return nav
     }
@@ -1863,5 +1863,35 @@ final class PiPStateAuxListener: NSObject, LivebuyEventListener {
             onActiveChange?(active)
         }
         return false   // non-primary aux listener: never intercept
+    }
+}
+
+/// Wrapper navigation controller of the drop-in player (rb-ios-player-wide-screen-hide-status-bar).
+///
+/// Sets the child player's side insets: equal to this controller's, or zero on a wide screen whose
+/// status bar is hidden, so the controls use the whole width. UIKit does not do this by itself:
+/// on iPhone Duo's inner display the child keeps the status-bar column's 84 pt after it hides.
+final class LBPlayerNavigationController: UINavigationController {
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        applySideInsets()
+    }
+
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        applySideInsets()
+    }
+
+    deinit { LBCameraColumn.shared.release(ObjectIdentifier(self)) }
+
+    private func applySideInsets() {
+        guard let child = topViewController else { return }
+        let hidden = view.window?.windowScene?.statusBarManager?.isStatusBarHidden == true
+        let takesColumn = hidden && lbIsWideScreen(view.bounds.size)
+        let corrected = lbSideInsetCorrection(container: takesColumn ? .zero : view.safeAreaInsets,
+                                              child: child.view.safeAreaInsets,
+                                              applied: child.additionalSafeAreaInsets)
+        if corrected != child.additionalSafeAreaInsets { child.additionalSafeAreaInsets = corrected }
+        LBCameraColumn.shared.update(takesColumn ? view.safeAreaInsets.right : 0, by: self)
     }
 }

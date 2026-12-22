@@ -351,11 +351,17 @@ public struct PlayerHeaderBarView: View {
     /// On-glass secondary text `rgba(255,255,255,0.85)`.
     private var onGlassDim: Color { Color.white.opacity(0.85) }
 
+    @ObservedObject private var cameraColumn = LBCameraColumn.shared
+
     public var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .top, spacing: 8) {
                 headerLeadingSlot
                 iconCluster
+                    // Keeps the title left of the outer camera while the cluster sits below it.
+                    .frame(minWidth: cameraColumn.width > 0 ? cameraColumn.width - 10 : nil,
+                           alignment: .trailing)
+                    .modifier(LBBelowCornerCamera())
             }
             .padding(.horizontal, 10)
             .padding(.top, 10)

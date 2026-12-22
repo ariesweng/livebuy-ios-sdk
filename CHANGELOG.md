@@ -5,6 +5,17 @@ All notable changes to the Livebuy iOS SDK will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.42.0] - 2026-12-22
+
+> **Minor（僅 iOS；Android 維持 `4.41.0`）。** 只動 reference-ui（`LivebuyReferenceUI`）：寬螢幕（iPhone Duo、iPad）的全螢幕播放器版面。
+> `LivebuySDK`（core）與 `LivebuyUI`（view-model）原始碼沒有變更。**無公開 API 變動、無 BREAKING**；有一項預期內的行為改變（見下，⚠️）。完整敘述見 [`docs/release-notes/v4.42.0.md`](../docs/release-notes/v4.42.0.md)。
+
+### Changed
+
+- ⚠️ 寬螢幕（短邊／長邊大於 0.6：iPhone Duo 內外螢幕、**iPad**）上，全螢幕播放器會**隱藏系統狀態列**（時間、電量、網路圖示），收合成小窗或關閉後恢復；控制元件使用整個寬度。一般手機直拿不變。套用在 `.livebuyPlayer`、`LivebuyWidget`、`LivebuyLiveEntry`；自行嵌入 `LivebuyPlayer` 的 host 不受影響（狀態列由 host 決定）。
+- iPhone Duo 外螢幕：右上角按鈕（關閉／縮小、靜音、商品圖放大的關閉鈕）下移到相機下方。
+- 寬螢幕上 VOD「正在介紹」商品卡寬度上限 400 pt、靠左，不再橫跨整個畫面。
+
 ## [4.41.0] - 2026-12-21
 
 > **Minor（iOS＋Android 同發）。** 只動 reference-ui（`LivebuyReferenceUI`／`livebuy-reference-ui`）：主色與字級的合併順序改為 host 優先；輪播與影音商城新增 host 可覆寫背景色與文字色的參數；色碼解析規則統一。
